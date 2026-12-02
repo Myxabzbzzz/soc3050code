@@ -21,6 +21,7 @@
             "label": "Build Current Project",
             "detail": "Build the lesson containing the open file (ARM, AVR or legacy tree)",
             "type": "shell",
+            "osx": { "command": "${workspaceFolder}/tools/macos/build.sh", "args": ["${fileDirname}"] },
             "command": "powershell.exe",
             "args": [
                 "-ExecutionPolicy",
@@ -53,6 +54,7 @@
             "label": "Simulate Current Project",
             "detail": "Rebuild, then open the lesson in its simulator (ARM: Wokwi, AVR: SimulIDE)",
             "type": "shell",
+            "osx": { "command": "${workspaceFolder}/tools/macos/build.sh", "args": ["${fileDirname}"] },
             "command": "powershell.exe",
             "args": [
                 "-ExecutionPolicy",
@@ -111,6 +113,7 @@
             "label": "ARM: Station",
             "detail": "The board's OLED, keyboard and telemetry on the PC (lessons 12-19); start the Wokwi simulation too",
             "type": "shell",
+            "osx": { "command": "uv", "args": ["run", "tools/station/station.py"] },
             "command": "powershell.exe",
             "args": [
                 "-ExecutionPolicy",
