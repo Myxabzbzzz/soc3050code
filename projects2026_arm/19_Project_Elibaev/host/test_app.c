@@ -258,6 +258,9 @@ static void test_autopilot(void)
           (unsigned long)worst_ms, (unsigned long)(flight_ms / (tries ? tries : 1u)));
 }
 
+#define FRAME_PAGES 2u                  /* Main.c: pages a frame may send */
+#define PAGE_BYTES  136u                /* 1 control byte + 128 columns + window */
+
 static void test_frame_cost(void)
 {
     printf("\n[8] frame cost: I2C bytes per frame over 60 s of autopilot play\n");
@@ -270,37 +273,54 @@ static void test_frame_cost(void)
     app_draw_reset();
     i2c_bytes = 0;
 
-    /* The board's rates: app every 20 ms, display every 50 ms. */
-    uint32_t frames = 0, flying = 0, fly_bytes = 0, fly_max = 0, repaints = 0, still = 0, still_bytes = 0;
+    /* The board's rates: app every 20 ms, display every 50 ms, and the
+     * display task's oled_flush_max(FRAME_PAGES).  A frame that sends fewer
+     * than FRAME_PAGES pages has left nothing dirty behind: the screen has
+     * caught up with RAM.  `wipe` counts frames since a new scene until then. */
+    uint32_t frames = 0, flying = 0, fly_bytes = 0, worst = 0, repaints = 0, still = 0, still_bytes = 0;
+    uint32_t wipe = 0, wipe_max = 0;
+    int behind = 0;
     uint8_t last_state = 0xFF;
     uint32_t last_terrain = 0;
     for (uint32_t t = 10; t <= 60000u; t += 10) {
         if (t % 20u == 0u) { app_step(APP_PERIOD_MS, &p); }
         if (t % 50u != 0u) { continue; }
         const app_state_t *s = app_state();
-        int repaint = s->state != last_state || s->terrain_id != last_terrain;
+        if (s->state != last_state || s->terrain_id != last_terrain) {
+            repaints++;
+            behind = 1;
+            wipe = 0;
+        }
         last_state = s->state;
         last_terrain = s->terrain_id;
         i2c_bytes = 0;
         app_draw();
-        oled_flush();
+        oled_flush_max((int)FRAME_PAGES);
         frames++;
-        if (repaint) { repaints++; }
-        else if (s->state == ST_FLY) {
+        if (i2c_bytes > worst) { worst = i2c_bytes; }
+        if (behind) {
+            wipe++;
+            if (i2c_bytes < FRAME_PAGES * PAGE_BYTES) {
+                behind = 0;
+                if (wipe > wipe_max) { wipe_max = wipe; }
+            }
+        } else if (s->state == ST_FLY) {
             flying++;
             fly_bytes += i2c_bytes;
-            if (i2c_bytes > fly_max) { fly_max = i2c_bytes; }
         } else if (s->state == ST_LANDED) {
             still++;
             still_bytes += i2c_bytes;
         }
     }
     uint32_t avg = flying ? fly_bytes / flying : 0;
-    printf("        %lu frames: %lu in flight, %lu full repaints (new scene), %lu still\n",
+    printf("        %lu frames: %lu in flight, %lu new scenes, %lu still on the pad\n",
            (unsigned long)frames, (unsigned long)flying, (unsigned long)repaints, (unsigned long)still);
     CHECK(flying > 0u && avg <= 450u, "in flight: mean %lu bytes = %lu us at 400 kHz (template: 1088 = 24480 us)",
           (unsigned long)avg, (unsigned long)(avg * 45u / 2u));
-    CHECK(fly_max <= 544u, "in flight: worst frame %lu bytes (limit 4 pages = 544)", (unsigned long)fly_max);
+    CHECK(worst <= FRAME_PAGES * PAGE_BYTES, "any frame, new scenes too: worst %lu bytes (limit %u pages = %u)",
+          (unsigned long)worst, FRAME_PAGES, FRAME_PAGES * PAGE_BYTES);
+    CHECK(wipe_max <= 6u, "a new scene is on the screen after %lu frames = %lu ms (limit 6 = 300 ms)",
+          (unsigned long)wipe_max, (unsigned long)(wipe_max * 50u));
     CHECK(still > 0u && still_bytes == 0u, "standing on the pad: %lu bytes over %lu frames",
           (unsigned long)still_bytes, (unsigned long)still);
 }

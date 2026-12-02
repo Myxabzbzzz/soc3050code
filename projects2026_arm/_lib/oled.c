@@ -89,6 +89,30 @@ int oled_flush(void)
     return 0;
 }
 
+/* oled_flush() with a ceiling on bus time: at most `max` dirty pages a call,
+ * the search starting after the last page sent, so a page that stays dirty
+ * waits at most OLED_PAGES / max calls.  The rest are left for the next call
+ * - a full repaint becomes a wipe over several frames instead of one frame
+ * that overruns its period. */
+int oled_flush_max(int max)
+{
+    static int next;                         /* where the next search starts */
+    for (int i = 0; i < OLED_PAGES && max > 0; i++) {
+        int p = (next + i) % OLED_PAGES;
+        if (!(dirty & (1u << p))) { continue; }
+        const uint8_t win[6] = {0x21, 0, OLED_W - 1, 0x22, (uint8_t)p, (uint8_t)p};
+        int rc = command(win, sizeof win);
+        if (rc == 0) { rc = i2c_write_read(OLED_ADDR, fb[p], 1u + OLED_W, 0, 0); }
+        if (rc) { return rc; }
+        dirty &= (uint8_t)~(1u << p);
+        bytes_sent += 1u + OLED_W;
+        next = (p + 1) % OLED_PAGES;
+        max--;
+    }
+    flushes++;
+    return 0;
+}
+
 void oled_invalidate(void) { dirty = 0xFF; }
 
 int oled_contrast(uint8_t level)

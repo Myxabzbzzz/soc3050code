@@ -1,0 +1,56 @@
+host tests for app "lander" and the health monitor
+
+[1] free fall: no engine from the start - how long, how fast, and does it crash?
+  PASS  crashed after 1200 ms, fell 28 px, hit at 240 Q8 = 46 px/s (safe <= 64 Q8)
+
+[2] hover: gravity 4 and the stick at 40 % - does it hang still?
+  PASS  after 2 s: vy 0, y moved 0 Q8
+  PASS  fuel used 8000 of 100000 = 8.0 % (80 per step expected)
+
+[3] landing rules: exactly at the limits, and one unit past them
+  PASS  on the pad, falling 64 Q8 (the limit): LANDED
+  PASS  on the pad, falling 65 Q8: CRASHED
+  PASS  on the pad, drifting 48 Q8 (the limit): LANDED
+  PASS  on the pad, drifting -49 Q8: CRASHED
+  PASS  on the rocks at x 117, falling only 16 Q8: CRASHED
+  PASS  one foot over the pad's edge (x 34): CRASHED
+
+[4] empty tank: does a full stick still do anything?
+  PASS  20 steps at full stick: vy 80 Q8 (free fall gives 80), thrust 0, fuel 0
+
+[5] fuzz: one hour of random controls - does anything leave its range?
+  PASS  180000 steps (3600 s of play), 292 landings, 409 crashes, out of range on 0 (first at 0)
+
+[6] determinism: same seed + same inputs = same game?
+  PASS  run 1 "LDR,400000,28,40,-34,144,92,1,1,0,0"  run 2 "LDR,400000,28,40,-34,144,92,1,1,0,0"
+
+[7] the autopilot: 100 landings in a row, 25 at each gravity
+        gravity 2: 25 landed, 0 crashed
+        gravity 3: 25 landed, 0 crashed
+        gravity 4: 25 landed, 0 crashed
+        gravity 6: 25 landed, 0 crashed
+  PASS  100 of 100 landed (limit >= 95); reached level 25 (pad 12 px)
+  PASS  longest flight 7200 ms, mean 5135 ms (limit 20 000)
+
+[8] frame cost: I2C bytes per frame over 60 s of autopilot play
+        1200 frames: 796 in flight, 19 new scenes, 324 still on the pad
+  PASS  in flight: mean 165 bytes = 3712 us at 400 kHz (template: 1088 = 24480 us)
+  PASS  any frame, new scenes too: worst 272 bytes (limit 2 pages = 272)
+  PASS  a new scene is on the screen after 5 frames = 250 ms (limit 6 = 300 ms)
+  PASS  standing on the pad: 0 bytes over 324 frames
+
+[9] drawing: are the lander and the pad where the state says?
+  PASS  cabin lit at (30,9), its window dark
+  PASS  pad drawn 2 px thick at row 50, columns 85..108
+
+[10] telemetry: does the longest frame fit the 80-byte buffer?
+  PASS  longest $LDR body 40 bytes: "LDR,557340,106,17,-102,34,95,1,10,5200,1"
+
+[11] health: does the watchdog logic feed, starve and force at the right times?
+  PASS  all beating: verdict 0, 4 feeds in 1 s
+  PASS  missing bitmap 0x04 (expected 0x04: display)
+  PASS  first starved check at 1250 ms (hang at 1000 ms)
+  PASS  software reset forced at 2500 ms = 1500 ms after the last feed (limit 1500)
+  PASS  one beat each in a window is enough to feed
+
+26 checks, 0 failed

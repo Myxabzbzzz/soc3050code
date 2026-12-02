@@ -9,8 +9,8 @@
  *   task      rate     prio  does                                   beats?
  *   input     100 Hz    5    buttons + stick + knob; owns the buzzer  yes
  *   app        50 Hz    4    app_step(): your logic                   yes
- *   telem      10 Hz    3    $APP frames; $SYS once a second          yes
- *   display    20 Hz    2    app_draw(), then oled_flush() over I2C   yes
+ *   telem      10 Hz    3    $LDR frames; $SYS once a second          yes
+ *   display    20 Hz    2    app_draw(), then <= 2 pages over I2C     yes
  *   health      4 Hz    1    refresh the watchdog if ALL beat; LD4    -
  *   shell     on input  1    stats, health, scan, hang, spin, reset   -
  *   idle      always    0    (the kernel's) - whatever is left over
@@ -69,6 +69,7 @@
 #define INPUT_MS        10u
 #define TEL_MS          100u
 #define DISPLAY_MS      50u
+#define FRAME_PAGES     2           /* OLED pages a frame may send: 272 B     */
 #define HEALTH_MS       250u        /* 4 refreshes per 1000 ms IWDG timeout   */
 #define FORCE_AFTER_MS  1500u       /* hardware should have reset by now      */
 
@@ -228,7 +229,7 @@ static void task_app(void *arg)
 
 /* ============================================================================
  *  display - 20 Hz, low priority.  Draw into RAM under app_lock (fast), then
- *  send the dirty pages under bus_lock (slow: up to ~25 ms for a full frame).
+ *  send up to FRAME_PAGES changed pages under bus_lock (slow: ~27 ms in Wokwi).
  *  The app is never blocked by the I2C transfer - only by the drawing.
  * ============================================================================ */
 static void task_display(void *arg)
@@ -246,9 +247,12 @@ static void task_display(void *arg)
         app_draw();
         os_mutex_unlock(&app_lock);
 
+        /* At most FRAME_PAGES pages a frame, not all that changed: a full
+         * repaint (8 pages, ~106 ms of Wokwi's I2C) would overrun the 50 ms
+         * period, so it goes out as a wipe over 4 frames instead. */
         if (oled_ok) {
             os_mutex_lock(&bus_lock);
-            int rc = oled_flush();
+            int rc = oled_flush_max(FRAME_PAGES);
             os_mutex_unlock(&bus_lock);
             if (rc != 0) { i2c_errors++; }
         }
