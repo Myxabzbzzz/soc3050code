@@ -266,7 +266,7 @@ void app_step(uint32_t dt_ms, const pad_t *pad)
  *  game state: app_step() never reads it.
  * ============================================================================ */
 static struct {
-    uint8_t  valid, state, lander_on;
+    uint8_t  valid, state, lander_on, hud_age;
     uint32_t terrain_id;
     int      x, y, flame;
     char     hud[40];
@@ -371,12 +371,18 @@ void app_draw(void)
         drawn.x = px;  drawn.y = py;  drawn.flame = flame;
     }
 
+    /* The HUD is one page: 136 bytes on the bus.  In flight its numbers change
+     * almost every frame, so it is rewritten at most every 4th frame (5 Hz) -
+     * still faster than anyone reads it.  Measured in Wokwi, where a byte
+     * costs ~0.1 ms of CPU: this is what keeps the health task fed. */
+    if (drawn.hud_age < 255u) { drawn.hud_age++; }
     char hud[40];
     hud_text(hud, sizeof hud);
-    if (strcmp(hud, drawn.hud) != 0) {
+    if (strcmp(hud, drawn.hud) != 0 && (drawn.hud[0] == '\0' || drawn.hud_age >= 4u)) {
         oled_fill_rect(0, 0, OLED_W, 8, OLED_OFF);
         oled_text(0, 0, hud, OLED_ON);
         strcpy(drawn.hud, hud);
+        drawn.hud_age = 0;
     }
 }
 

@@ -368,7 +368,7 @@ int main(void)
 {
     boot_flags = wdog_reset_flags();           /* first: before anything resets */
     uart_init(SystemCoreClock, BAUD);
-    printf("\n=== SOC3050 lesson 19 - Final Project template, app \"%s\" ===\n", APP_NAME);
+    printf("\n=== SOC3050 final project - Lunar Lander (app \"%s\") ===\n", APP_NAME);
     printf("  reset    : %s (CSR2 0x%08lX)\n", wdog_reset_cause(boot_flags),
            (unsigned long)boot_flags);
 
