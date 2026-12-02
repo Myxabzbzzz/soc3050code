@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lunar Lander — Final Report</title>
+<style>
+  @page { size: A4; margin: 16mm 16mm 16mm 16mm; }
+  :root { --ink:#1b1f24; --dim:#5b6470; --rule:#d5dae0; --ok:#1f7a3a; --bad:#b3261e; --tint:#f3f5f7; }
+  body { font: 10pt/1.42 "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink); background:#fff; margin:0; }
+  h1 { font-size: 20pt; margin: 0 0 2pt; letter-spacing: -0.3pt; }
+  h2 { font-size: 13pt; margin: 16pt 0 5pt; padding-bottom: 2pt; border-bottom: 1.5pt solid var(--ink); break-after: avoid; }
+  h3 { font-size: 10.5pt; margin: 10pt 0 3pt; break-after: avoid; }
+  p { margin: 0 0 6pt; }
+  .sub { color: var(--dim); margin-bottom: 10pt; }
+  table { border-collapse: collapse; width: 100%; margin: 4pt 0 8pt; font-size: 8.8pt; break-inside: avoid; }
+  th, td { border-bottom: 0.6pt solid var(--rule); padding: 2.6pt 4pt; text-align: left; vertical-align: top; }
+  th { background: var(--tint); font-weight: 600; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .ok { color: var(--ok); font-weight: 600; } .bad { color: var(--bad); font-weight: 600; }
+  code, pre { font-family: Menlo, Consolas, monospace; font-size: 8.2pt; }
+  pre { background: var(--tint); padding: 5pt 7pt; margin: 4pt 0 8pt; white-space: pre; overflow: hidden; break-inside: avoid; line-height: 1.32; }
+  .shots { display: flex; gap: 10pt; margin: 6pt 0 8pt; }
+  .shots figure { margin: 0; text-align: center; font-size: 8pt; color: var(--dim); }
+  .shots img { width: 160pt; image-rendering: pixelated; border: 4pt solid #000; display:block; }
+  .headline { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6pt; margin: 6pt 0 8pt; }
+  .headline div { background: var(--tint); padding: 5pt 7pt; }
+  .headline b { display:block; font-size: 15pt; }
+  .headline span { font-size: 8pt; color: var(--dim); }
+  .note { font-size: 8.8pt; color: var(--dim); }
+  .pb { break-before: page; }
+  ul { margin: 0 0 6pt 14pt; padding: 0; } li { margin-bottom: 2pt; }
+  svg text { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+</style>
+</head>
+<body>
+
+<h1>Lunar Lander on the Lesson 19 Template</h1>
+<div class="sub">SOC3050 Embedded Software Design · Final project, Track A (game) · Team: Elibaev ·
+ST Nucleo-C031C6 (STM32C031C6, Cortex-M0+ 48 MHz) + app board, in Wokwi ·
+Repository: <code>github.com/Myxabzbzzz/soc3050code</code>, folder <code>projects2026_arm/19_Project_Elibaev</code>, tag <code>final</code></div>
+
+<h2>1. Summary</h2>
+<p>The template's demo <i>steer</i> moved a ball with the stick. Here the ball becomes a lunar lander:
+the same Q8 fixed-point physics plus gravity (set by the knob), a main engine (stick up), side jets
+(stick left/right) and a fuel tank. The lander must touch the flat pad with every foot, falling no
+faster than 12.5 px/s and drifting no faster than 9.4 px/s; anything else is a crash. Each level brings
+new random terrain and a narrower pad (24 px down to 12 px). SEL hands the stick to an autopilot,
+the template's PD bot turned into a game feature.</p>
+<p>The second half of the work is engineering on the template itself: the template redrew all
+1088 bytes of the OLED every frame, which in Wokwi took longer than the frame and left the CPU 0 % idle,
+so the watchdog task never ran. The lander sends only what changed, and never more than two pages a frame.</p>
+
+<div class="shots">
+  <figure><img src="img/shot_title.png" alt="Title screen"><figcaption>Title (Wokwi)</figcaption></figure>
+  <figure><img src="img/shot_fly.png" alt="Autopilot in flight"><figcaption>Autopilot descending, 4.2 s</figcaption></figure>
+  <figure><img src="img/shot_landed.png" alt="Landed"><figcaption>Landed, +176 points</figcaption></figure>
+</div>
+
+<div class="headline">
+  <div><b>165 B</b><span>I²C bytes per flying frame (template 1088)</span></div>
+  <div><b>59 %</b><span>idle CPU in flight, Wokwi (template 0 %)</span></div>
+  <div><b>100/100</b><span>autopilot landings in host test; 8/8 in Wokwi</span></div>
+  <div><b>26/26</b><span>host checks pass; 0 build warnings</span></div>
+</div>
+
+<h2>2. Requirements and results</h2>
+<table>
+<tr><th>#</th><th>Requirement</th><th>Limit</th><th>Measured</th><th>Method</th><th>Pass</th></tr>
+<tr><td>R1</td><td>I²C bytes per flying frame, mean</td><td>≤ 450 B</td><td><b>165 B</b></td><td>host test [8]</td><td class="ok">yes</td></tr>
+<tr><td>R2</td><td>I²C bytes, worst frame (new scenes included)</td><td>≤ 544 B</td><td><b>272 B</b></td><td>host test [8]</td><td class="ok">yes</td></tr>
+<tr><td>R3</td><td>Bytes sent for a still frame (on the pad)</td><td>0</td><td><b>0</b> in 324 frames</td><td>host test [8]</td><td class="ok">yes</td></tr>
+<tr><td>R4</td><td>Autopilot landings, 4 gravities × 25</td><td>≥ 95/100</td><td><b>100/100</b>, to level 25; Wokwi 8/8 in 62 s</td><td>host test [7]; Wokwi log</td><td class="ok">yes</td></tr>
+<tr><td>R5</td><td>Landing rule exact at its limits</td><td>64 Q8 lands, 65 crashes</td><td><b>as specified</b> (also drift 48/−49)</td><td>host test [3]</td><td class="ok">yes</td></tr>
+<tr><td>R6</td><td>1 h of random input: state out of range</td><td>0</td><td><b>0</b> of 180 000 steps</td><td>host test [5] (fuzz)</td><td class="ok">yes</td></tr>
+<tr><td>R7</td><td>Display deadlines missed (<code>over</code>)</td><td>0</td><td><b>30 / 1242</b> (2.4 %) in Wokwi</td><td><code>stats</code> after 62 s</td><td class="bad">no (Wokwi)</td></tr>
+<tr><td>R8</td><td>Every stack after 60 s of play</td><td>≤ 75 %</td><td><b>max 65 %</b> (display)</td><td><code>stats</code></td><td class="ok">yes</td></tr>
+<tr><td>R9</td><td>Watchdog fed during play</td><td>0 starved checks</td><td><b>256 feeds, 0 starved</b></td><td><code>health</code></td><td class="ok">yes</td></tr>
+<tr><td>R10</td><td>A new scene fully on the screen</td><td>≤ 300 ms</td><td><b>250 ms</b> (5 frames)</td><td>host test [8]</td><td class="ok">yes</td></tr>
+</table>
+<p class="note">R7 is not met in Wokwi. Before the page budget of §3 it was 116/1285 (9 %). On silicon a
+2-page frame takes ~6.5 ms of the 50 ms period (estimate, §4); this has not been run on a real board.</p>
+
+<h2>3. Architecture</h2>
+<p>The platform is the template's: its own preemptive RTOS, six tasks, a hardware watchdog fed only when
+every task has beaten. The game sits behind the four functions of <code>app.h</code>. Changed outside
+<code>app.c</code>: <code>Main.c</code> (display task: no <code>oled_clear()</code>; <code>oled_flush_max(2)</code>
+instead of <code>oled_flush()</code>; banner and comments) and one function added to <code>_lib/oled.c</code>.</p>
+
+<svg viewBox="0 0 720 316" width="100%" role="img" aria-label="Task and data-flow diagram">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1b1f24"/></marker></defs>
+  <g font-size="11" fill="#1b1f24">
+    <!-- hardware -->
+    <g fill="#f3f5f7" stroke="#5b6470" stroke-dasharray="4 3">
+      <rect x="10" y="20" width="110" height="60"/><rect x="10" y="215" width="110" height="60"/>
+      <rect x="630" y="20" width="86" height="60"/><rect x="630" y="215" width="86" height="60"/>
+    </g>
+    <text x="65" y="45" text-anchor="middle" font-weight="600">pad pins, ADC</text><text x="65" y="62" text-anchor="middle">stick, knob, A/B/SEL</text>
+    <text x="65" y="240" text-anchor="middle" font-weight="600">buzzer</text><text x="65" y="257" text-anchor="middle">TIM3</text>
+    <text x="673" y="45" text-anchor="middle" font-weight="600">SSD1306 OLED</text><text x="673" y="62" text-anchor="middle">I2C1, 0x3C</text>
+    <text x="673" y="240" text-anchor="middle" font-weight="600">USART2</text><text x="673" y="257" text-anchor="middle">station, shell</text>
+    <!-- tasks -->
+    <g fill="#fff" stroke="#1b1f24" stroke-width="1.4">
+      <rect x="160" y="20" width="120" height="60"/><rect x="320" y="20" width="120" height="60"/>
+      <rect x="470" y="20" width="110" height="60"/><rect x="470" y="215" width="110" height="60"/>
+      <rect x="320" y="215" width="120" height="60"/><rect x="160" y="215" width="120" height="60"/>
+    </g>
+    <text x="220" y="44" text-anchor="middle" font-weight="700">input</text><text x="220" y="62" text-anchor="middle">100 Hz · prio 5</text>
+    <text x="380" y="44" text-anchor="middle" font-weight="700">app</text><text x="380" y="62" text-anchor="middle">50 Hz · prio 4</text>
+    <text x="525" y="44" text-anchor="middle" font-weight="700">display</text><text x="525" y="62" text-anchor="middle">20 Hz · prio 2</text>
+    <text x="525" y="239" text-anchor="middle" font-weight="700">telem</text><text x="525" y="257" text-anchor="middle">10 Hz · prio 3</text>
+    <text x="380" y="239" text-anchor="middle" font-weight="700">health</text><text x="380" y="257" text-anchor="middle">4 Hz · prio 1 · IWDG</text>
+    <text x="220" y="239" text-anchor="middle" font-weight="700">shell</text><text x="220" y="257" text-anchor="middle">on input · prio 1</text>
+    <!-- shared state -->
+    <rect x="300" y="118" width="160" height="56" fill="#fff6d6" stroke="#8a6d00" stroke-width="1.4"/>
+    <text x="380" y="141" text-anchor="middle" font-weight="700">app state (game)</text><text x="380" y="158" text-anchor="middle">protected by app_lock</text>
+    <!-- arrows -->
+    <g stroke="#1b1f24" stroke-width="1.2" fill="none" marker-end="url(#a)">
+      <line x1="120" y1="45" x2="158" y2="45"/>
+      <line x1="280" y1="40" x2="318" y2="40"/>
+      <line x1="318" y1="70" x2="282" y2="70"/>
+      <line x1="380" y1="80" x2="380" y2="116"/>
+      <line x1="440" y1="128" x2="505" y2="82"/>
+      <line x1="440" y1="164" x2="505" y2="213"/>
+      <line x1="580" y1="50" x2="628" y2="50"/>
+      <line x1="580" y1="245" x2="628" y2="245"/>
+      <polyline points="673,275 673,296 220,296 220,277"/>
+      <line x1="175" y1="80" x2="95" y2="213"/>
+      <line x1="250" y1="213" x2="250" y2="82"/>
+    </g>
+    <g font-size="9.5" fill="#5b6470">
+      <text x="139" y="39" text-anchor="middle">pins</text>
+      <text x="299" y="34" text-anchor="middle">pad_t</text>
+      <text x="299" y="84" text-anchor="middle">sound</text>
+      <text x="268" y="100">pad_t: critical section</text>
+      <text x="268" y="112">sound: 1-slot mailbox</text>
+      <text x="386" y="104">app_lock</text>
+      <text x="478" y="112">app_lock</text><text x="478" y="194">app_lock</text>
+      <text x="605" y="44" text-anchor="middle">bus_lock</text>
+      <text x="605" y="239" text-anchor="middle">print_lock</text>
+      <text x="450" y="309" text-anchor="middle">$KEY, commands</text>
+      <text x="108" y="150" transform="rotate(-59 108 150)">beep (TIM3)</text>
+      <text x="244" y="190" text-anchor="end">$KEY: kbd_lock</text>
+    </g>
+  </g>
+</svg>
+<p class="note">Every task except shell beats <code>health</code>; health feeds the IWDG (1000 ms) only if input, app,
+telem and display all beat within its 250 ms window. Dashed boxes: hardware. Arrow labels: the protection.</p>
+
+<h3>Task table and priority argument</h3>
+<table>
+<tr><th>Task</th><th class="n">Period</th><th class="n">Prio</th><th>Work</th><th>Beats</th><th>Why this priority</th></tr>
+<tr><td>input</td><td class="n">10 ms</td><td class="n">5</td><td>read buttons, stick, knob; sticky edges; play sounds</td><td>yes</td><td>shortest period and smallest job (0.23 ms): rate-monotonic first; a missed press is lost</td></tr>
+<tr><td>app</td><td class="n">20 ms</td><td class="n">4</td><td><code>app_step()</code>: physics, rules, autopilot</td><td>yes</td><td>physics uses a fixed dt; running late changes the game, so it outranks output tasks</td></tr>
+<tr><td>telem</td><td class="n">100 ms</td><td class="n">3</td><td><code>$LDR</code> every 100 ms, <code>$SYS</code> every 1 s</td><td>yes</td><td>short (3 ms), above display so a long I²C frame cannot delay the station's data</td></tr>
+<tr><td>display</td><td class="n">50 ms</td><td class="n">2</td><td><code>app_draw()</code> into RAM, then ≤ 2 dirty pages on I²C</td><td>yes</td><td>the longest job (≤ 29 ms in Wokwi); lower than everything periodic so it only uses spare time</td></tr>
+<tr><td>health</td><td class="n">250 ms</td><td class="n">1</td><td>feed IWDG if all beat; LD4 blinks</td><td>–</td><td>lowest on purpose: if anything starves the system, health starves too and the dog bites</td></tr>
+<tr><td>shell</td><td class="n">on input</td><td class="n">1</td><td><code>stats</code>, <code>health</code>, <code>hang</code>, <code>spin</code>, <code>$KEY</code></td><td>–</td><td>interactive; may wait</td></tr>
+</table>
+
+<h3>Shared data</h3>
+<table>
+<tr><th>Data</th><th>Writer(s)</th><th>Reader(s)</th><th>Protection</th></tr>
+<tr><td>controls (<code>pad_t</code>)</td><td>input</td><td>app</td><td>2-line critical section; edges accumulated (sticky) until read, never overwritten</td></tr>
+<tr><td>sound request</td><td>app (<code>app_sound</code>)</td><td>input (owns TIM3)</td><td>one-slot mailbox</td></tr>
+<tr><td>game state <code>s</code> (app.c)</td><td>app</td><td>display, telem</td><td><code>app_lock</code> mutex around <code>app_step</code>, <code>app_draw</code>, <code>app_telemetry</code></td></tr>
+<tr><td><code>drawn</code> (what is on the OLED)</td><td>display</td><td>display</td><td>one task only; <code>app_step</code> never reads it</td></tr>
+<tr><td>I2C1 + framebuffer</td><td>display, shell (<code>scan</code>)</td><td>—</td><td><code>bus_lock</code></td></tr>
+<tr><td>UART TX</td><td>all printers</td><td>—</td><td><code>print_lock</code>, whole lines only</td></tr>
+<tr><td>station keys</td><td>shell</td><td>input</td><td><code>kbd_lock</code></td></tr>
+<tr><td>heartbeats</td><td>each task, its own counter</td><td>health</td><td>one writer per counter (<code>beats[i]</code> written only by task i)</td></tr>
+</table>
+<p>One owner per peripheral: TIM3/buzzer → input; I2C1 → display (shell only under <code>bus_lock</code>);
+TIM14 → the profiler; IWDG → health; USART2 RX → shell.</p>
+
+<h3>The game core (app.c)</h3>
+<p>All state is integers in Q8 (1/256 px). One 20 ms step: gravity <code>g = 2 + knob·4/1000</code>;
+<code>vy += g − up·THRUST_MAX/100</code>, <code>vx += side·SIDE_MAX/100</code>; fuel falls by
+<code>2·up + |side|</code>; speeds are clamped to ±512 Q8 and walls stop the lander. Touchdown is checked on the
+7 foot columns against the terrain array <code>ground[128]</code>. Terrain is 9 random heights joined by lines,
+from a xorshift32 RNG seeded per level, so the same seed and inputs always give the same game (test [6]).
+The autopilot is a PD law: horizontal <code>ex/16 − 4·vx</code>; vertical hover thrust as feed-forward
+(<code>g·100/THRUST_MAX</code>) plus <code>vy − v_desired</code>, where v_desired holds altitude until the lander is within
+4 px of the pad centre, then descends at <code>16 + h/64</code> Q8, slower near the ground.</p>
+
+<h3>Drawing: only what changed, at most two pages</h3>
+<p>The SSD1306 RAM is 8 pages of 128 bytes; <code>oled.c</code> marks a page dirty only when one of its bytes
+changes. <code>app_draw()</code> repaints everything only when the scene changes (new level, landed, crashed).
+Otherwise it erases the 7×7 box where the lander was, mends 9 ground columns, and draws it where it is; the
+HUD (page 0) is rewritten at most every 4th frame and only if its text changed. The display task then calls
+<code>oled_flush_max(2)</code>, new in <code>_lib/oled.c</code>: it sends at most 2 dirty pages, searching
+round-robin from the page after the last one sent, so a page left dirty waits at most 4 frames. A new scene
+becomes a wipe over 4–5 frames (250 ms, R10) instead of one 1088-byte frame that overran the period.</p>
+
+<h2 class="pb">4. Timing budget</h2>
+<p>Model: in Wokwi one I²C byte costs ~0.1 ms of CPU (measured on the template: a 1088-byte repaint ≈ 106 ms).
+On silicon I2C1 runs at 400 kHz (<code>_lib/i2c.c</code>, <code>I2C_TIMING</code>): 9 clocks = 22.5 µs a byte.
+A page on the wire is 136 bytes of data plus a 7-byte window command and two address bytes ≈ 145 bytes.
+Estimates below are from this model, not from measurements; measured values are Wokwi <code>stats</code> after 62 s
+of autopilot play (Appendix A).</p>
+<table>
+<tr><th>Task</th><th class="n">Estimate (Wokwi)</th><th class="n">Measured avg / max</th><th class="n">Ratio</th><th class="n">Estimate (silicon)</th><th>Note</th></tr>
+<tr><td>input</td><td class="n">0.2 ms</td><td class="n">0.23 / 0.29 ms</td><td class="n">1.2×</td><td class="n">0.2 ms</td><td>ADC + pins</td></tr>
+<tr><td>app</td><td class="n">0.5 ms</td><td class="n">0.66 / 20.5 ms</td><td class="n">1.3× / <b>41×</b></td><td class="n">0.5 ms</td><td>max: see below</td></tr>
+<tr><td>telem</td><td class="n">1 ms</td><td class="n">3.2 / 5.7 ms</td><td class="n"><b>3.2×</b></td><td class="n">1 ms</td><td>waits for UART ring room</td></tr>
+<tr><td>display, mean frame</td><td class="n">122 B → 12 ms + 4 ms pre-empted = 16 ms</td><td class="n">19.1 ms</td><td class="n">1.2×</td><td class="n">2.7 ms</td><td>122 B = 151 704 B / 1244 flushes</td></tr>
+<tr><td>display, worst frame</td><td class="n">2 pages 29 ms + 7 ms = 36 ms</td><td class="n">64.3 ms</td><td class="n">1.8×</td><td class="n">6.5 + 7 = 14 ms</td><td>30 frames over 50 ms</td></tr>
+<tr><td>CPU idle (<code>$SYS</code>)</td><td class="n">~62 %</td><td class="n">58.6 % mean, 30.9 % min</td><td class="n">0.95×</td><td class="n">~90 %</td><td>95 % on the title</td></tr>
+</table>
+<p><b>Frame rate:</b> display ran 1242 times in 62.1 s = <b>20.0 frames/s</b>, as designed. <b>Bytes per frame:</b>
+122 B mean over all frames in Wokwi; 165 B mean in flight, 272 B worst (host test, same code).</p>
+<p><b>Differences over 2×.</b> <i>app max 20.5 ms:</i> exactly 20 460 µs in every Wokwi run, including the run
+with no OLED, and only one such run (<code>over 1</code>); it is not related to drawing. The most likely cause is
+the first period after boot. It was not traced. <i>telem 3.2×:</i> telem formats two frames (~90 B) into a ring that
+drains at 115 200 baud (~8 ms); <code>stats</code> counted 1584 <code>uart tx waits</code>, so its response includes
+waiting for room, during which lower tasks run. <i>display worst 64 ms vs 36 ms (1.8×):</i> under 2×, but it is what
+breaks R7. Input, app and telem can together pre-empt ~7 ms. The remaining ~28 ms is not explained, and this was not traced.
+The template for comparison: 1088 B every frame, idle 0 %, the shell never answered.</p>
+<p><b>Input-to-output latency</b> (stick → lander moves on the screen), worst case as a sum: input sees the pin
+≤ 10 ms, app uses it ≤ 20 ms later, display draws ≤ 50 ms later, plus one more frame if that page waits behind
+the 2-page budget, plus the transfer (≤ 29 ms Wokwi / 6.5 ms silicon) ≈ <b>159 ms Wokwi, 137 ms silicon</b>.
+Typical is about half of that. This is fine for a game that moves at under 2 px per frame.</p>
+
+<h2>5. Memory budget</h2>
+<p>Build (Arm GNU Toolchain 15.3, <code>-Os</code>, 0 warnings): <b>FLASH 20 268 B of 32 768 (61.9 %)</b>,
+<b>RAM 10 824 B of 12 288 (88.1 %)</b>: <code>.data</code> 208 + <code>.bss</code> 9080 + heap/MSP 1536. Headroom
+<b>1464 B</b> (≥ 1 KB required). The game itself adds little: <code>app_state_t</code> with its 128-byte terrain, and the
+60-byte <code>drawn</code> record. The 1 KB framebuffer and 6.3 KB of task stacks dominate.</p>
+<table>
+<tr><th>Stack</th><th class="n">Size (words / B)</th><th class="n">High-water (words)</th><th class="n">Used</th><th>Reason for the size</th></tr>
+<tr><td>input</td><td class="n">160 / 640</td><td class="n">32</td><td class="n">20 %</td><td>no printf</td></tr>
+<tr><td>app</td><td class="n">256 / 1024</td><td class="n">46</td><td class="n">18 %</td><td>room for the game to grow</td></tr>
+<tr><td>telem</td><td class="n">288 / 1152</td><td class="n">170</td><td class="n">59 %</td><td><code>snprintf</code> (~650 B)</td></tr>
+<tr><td>display</td><td class="n">224 / 896</td><td class="n">146</td><td class="n"><b>65 %</b></td><td><code>snprintf</code> for the HUD</td></tr>
+<tr><td>health</td><td class="n">256 / 1024</td><td class="n">48</td><td class="n">19 %</td><td>prints the reset message</td></tr>
+<tr><td>shell</td><td class="n">320 / 1280</td><td class="n">156</td><td class="n">49 %</td><td><code>printf</code> for <code>stats</code></td></tr>
+<tr><td>idle</td><td class="n">64 / 256</td><td class="n">16</td><td class="n">25 %</td><td>kernel</td></tr>
+</table>
+
+<h2>6. Testing</h2>
+<h3>Host tests (pure C, gcc on the PC: <code>host/run.bat</code>, <code>sh host/run.sh</code>)</h3>
+<p>The real <code>app.c</code>, <code>health.c</code> and <code>_lib/oled.c</code> are compiled with a fake platform
+(fake <code>app_sound</code>, an I²C byte counter). 11 groups, <b>26 checks, 0 failed</b> (output: Appendix B).</p>
+<table>
+<tr><th>#</th><th>Checks</th><th>Number it checks</th></tr>
+<tr><td>1</td><td>free fall crashes</td><td>hits at 240 Q8 after 1200 ms</td></tr>
+<tr><td>2</td><td>hover at g = 4, stick 40 %</td><td>vy = 0 for 2 s; fuel 8000 = 80/step</td></tr>
+<tr><td>3</td><td>landing rule at its limits</td><td>64 lands / 65 crashes; drift 48 lands / −49 crashes; rocks; one foot off the edge</td></tr>
+<tr><td>4</td><td>empty tank</td><td>full stick: vy grows as free fall, thrust 0</td></tr>
+<tr><td>5</td><td><b>fuzz, 1 hour</b> of random controls</td><td>0 of 180 000 steps out of range</td></tr>
+<tr><td>6</td><td>determinism</td><td>two runs, identical <code>$LDR</code> after 400 s</td></tr>
+<tr><td>7</td><td>autopilot, 25 × 4 gravities</td><td>100/100, level 25, longest flight 7.2 s</td></tr>
+<tr><td>8</td><td>frame cost, 60 s at board rates</td><td>mean 165 B, worst 272 B, wipe 5 frames, still 0 B</td></tr>
+<tr><td>9</td><td>drawing</td><td>cabin pixels and pad (2 px thick) where the state says</td></tr>
+<tr><td>10</td><td>telemetry</td><td>longest <code>$LDR</code> body 40 B ≤ 80 B buffer</td></tr>
+<tr><td>11</td><td>health logic (template)</td><td>4 feeds/s; missing bitmap; forced reset 1500 ms after last feed</td></tr>
+</table>
+
+<h3>Wokwi observation log (wokwi-cli 0.29.1, scripted scenarios; logs in <code>docs/logs/</code>)</h3>
+<table>
+<tr><th>Did</th><th>Expected</th><th>Saw</th></tr>
+<tr><td>Boot</td><td>banner, OLED found, title screen</td><td>banner; <code>oled : SSD1306 at 0x3C</code>; title drawn <span class="ok">✓</span></td></tr>
+<tr><td>Press SEL on the title</td><td>autopilot starts a game</td><td><code>$LDR</code> auto = 1 at 1.6 s; "A" in the HUD <span class="ok">✓</span></td></tr>
+<tr><td>Autopilot 62 s</td><td>lands every time</td><td>8 landings, 0 crashes, first at 6.4 s <span class="ok">✓</span></td></tr>
+<tr><td><code>stats</code> after 62 s</td><td>no <code>over</code>; stacks ≤ 75 %</td><td>display <code>over</code> 30 <span class="bad">✗</span>; stacks max 65 % <span class="ok">✓</span></td></tr>
+<tr><td><code>health</code></td><td>fed, none starved</td><td>256 feeds, 0 starved, missing 0x00 <span class="ok">✓</span></td></tr>
+<tr><td><code>hang display</code></td><td>missing: display; software reset at 1500 ms</td><td>exactly that; banner again <span class="ok">✓</span></td></tr>
+<tr><td>Remove the OLED from <code>diagram.json</code></td><td><code>no ACK</code>; game runs on</td><td><code>oled : no ACK at 0x3C</code>; 2 landings in 9 s; 0 bytes sent; 0 <code>over</code> <span class="ok">✓</span></td></tr>
+<tr><td><code>spin app</code></td><td>silicon: IWDG reset; Wokwi has no IWDG</td><td><code>$LDR</code> stops at 11.4 s; nothing more <span class="ok">✓</span> (as predicted for Wokwi)</td></tr>
+<tr><td>Station (<code>station.py</code>) over RFC2217</td><td>OLED mirrored; lander view, keys work</td><td>played by hand to level 5, score 1298 <span class="ok">✓</span>; the free CLI ends sessions at 5 min</td></tr>
+<tr><td>Template (steer), 30 s, <code>stats</code></td><td>(comparison)</td><td>idle 0 % in 32 of 33 <code>$SYS</code>; shell never answered</td></tr>
+</table>
+
+<h2>7. Faults</h2>
+<table>
+<tr><th>Fault</th><th>Defined behaviour</th><th>Evidence</th></tr>
+<tr><td><b><code>hang display</code></b> (demo fault): a task stops</td><td>health sees display missing and stops feeding; IWDG resets ≤ 1000 ms on silicon; where no reset comes, software <code>NVIC_SystemReset()</code> after 1500 ms</td><td>Wokwi: <code>missing: display</code> → <code>no IWDG reset after 1500 ms … NVIC_SystemReset()</code> → banner. Host test [11]: forced at 1500 ms</td></tr>
+<tr><td><code>spin app</code>: a runaway loop at priority 4</td><td>every lower task starves, health too, so only the hardware IWDG can reset (≤ 1000 ms)</td><td>Wokwi: output stops, board stays frozen (no IWDG in Wokwi). Silicon reset <i>not verified</i></td></tr>
+<tr><td>OLED missing / no ACK</td><td>banner reports it; <code>oled_ok = 0</code>, the display task skips I²C; game, telemetry, shell, station keep running</td><td>Wokwi run without the part: game played and landed, <code>i2c errors 0</code>, <code>oled 0 bytes</code></td></tr>
+<tr><td>Empty fuel tank</td><td>engine and jets give nothing; lander falls and crashes unless already slow</td><td>host test [4]</td></tr>
+<tr><td>Garbled serial frame</td><td>board: a <code>$KEY</code> with a bad XOR checksum is ignored (<code>proto.c</code>, <code>shell.c</code>); station: a bad <code>$LDR</code> is dropped and counted</td><td>station view fed garbled frames on the PC; the board side read in the code, not injected</td></tr>
+</table>
+
+<h2>8. Facts checked</h2>
+<p>Every register and bit name used by the code built into this firmware (<code>Main.c</code>, <code>wdog.c</code>,
+<code>prof.c</code>, <code>shell.c</code>, <code>_lib/i2c.c</code>) was grepped in <code>tools/cmsis/Device/ST/STM32C0xx/Include/stm32c031xx.h</code>
+(CMSIS core: <code>tools/cmsis/Core/Include/core_cm0plus.h</code>). All 23 registers and 35 bit names were found. <code>app.c</code> and the new
+<code>oled_flush_max()</code> touch no registers.</p>
+<table>
+<tr><th>Peripheral</th><th>Registers</th><th>Bits</th></tr>
+<tr><td>I2C1</td><td>CR1, CR2, ISR, ICR, TIMINGR, TXDR, RXDR</td><td>I2C_CR1_PE; I2C_CR2_START, STOP, AUTOEND, RD_WRN, NBYTES_Pos; I2C_ISR_TXIS, RXNE, TC, STOPF, NACKF; I2C_ICR_STOPCF, NACKCF</td></tr>
+<tr><td>IWDG</td><td>KR, PR, RLR, SR</td><td>IWDG_PR_PR_0, PR_1 (÷32); IWDG_SR_PVU, RVU, WVU</td></tr>
+<tr><td>RCC</td><td>IOPENR, APBENR1, APBENR2, CSR2</td><td>RCC_IOPENR_GPIOBEN; RCC_APBENR1_I2C1EN, DBGEN; RCC_APBENR2_TIM14EN; RCC_CSR2_IWDGRSTF, SFTRSTF, PINRSTF, PWRRSTF, LPWRRSTF, OBLRSTF, WWDGRSTF, RMVF</td></tr>
+<tr><td>TIM14 (profiler)</td><td>PSC, ARR, CNT, CR1, EGR</td><td>TIM_CR1_CEN, TIM_EGR_UG</td></tr>
+<tr><td>DBG, GPIO</td><td>DBG→APBFZ1, GPIOA→ODR, GPIOB→OTYPER</td><td>DBG_APB_FZ1_DBG_IWDG_STOP</td></tr>
+<tr><td>Core</td><td><code>NVIC_SystemReset()</code></td><td>core_cm0plus.h</td></tr>
+</table>
+<p>Wokwi parts (from <code>diagram.json</code>), docs at docs.wokwi.com/parts/…: <code>board-st-nucleo-c031c6</code>,
+<code>board-ssd1306</code>, <code>wokwi-analog-joystick</code>, <code>wokwi-pushbutton</code> ×2, <code>wokwi-potentiometer</code>,
+<code>wokwi-buzzer</code>, all unchanged from the template's app board.</p>
+
+<h2>9. What was not verified</h2>
+<ul>
+<li><b>Nothing ran on real silicon.</b> Every silicon timing (6.5 ms per 2-page frame at the configured 400 kHz, R7 = 0, IWDG reset
+after <code>spin</code>) is an estimate from the model in §4.</li>
+<li><b>R7 fails in Wokwi</b> (30 of 1242 frames over 50 ms). The 64 ms worst case is ~28 ms more than the model explains;
+the source was not traced.</li>
+<li>Wokwi limits that shaped the tests: there is no IWDG, so the template's software fallback stands in; the I²C byte cost is
+~4× silicon's; the free <code>wokwi-cli</code> plan stops sessions after 5 minutes, so the long Wokwi run is 62 s, and the
+1-hour run is the host fuzz test.</li>
+<li>The app task's single 20.5 ms response is unexplained (§4).</li>
+<li>The station was used live against Wokwi by hand; its view's parser was tested only with recorded and deliberately garbled frames.</li>
+<li><code>build.bat</code> and <code>host\run.bat</code> on Windows were not run: builds and tests were made with the macOS
+equivalents (<code>tools/macos/build.sh</code>, <code>host/run.sh</code>) from the same sources and a fresh clone.</li>
+<li>There was no separate design-review meeting. The estimates in §4 were computed from the model in §4. They are there to be
+compared with the measurements; they were not predicted in advance.</li>
+</ul>
+
+<h2>10. AI use</h2>
+<p><b>Tool:</b> Claude Code (Anthropic, model Claude Opus 5.5), in VS Code on macOS.</p>
+<p><b>What for:</b>
+<ul>
+<li>reading the handbook and turning it into a plan;</li>
+<li>writing <code>app.c</code>/<code>app.h</code>, the host tests, the station view <code>l19_elibaev.py</code> and <code>oled_flush_max()</code>;</li>
+<li>tuning the autopilot gains against the host test;</li>
+<li>running <code>wokwi-cli</code> scenarios and reading the logs;</li>
+<li>drafting this report and the slide.</li>
+</ul></p>
+<p><b>What I did and changed:</b>
+<ul>
+<li>chose the topic and the track;</li>
+<li>played and tested the game in Wokwi through the station;</li>
+<li>checked the numbers in this report against the logs in <code>docs/logs/</code>;</li>
+<li>studied every line of <code>app.c</code> and the changed lines of <code>Main.c</code> and <code>oled.c</code> for the oral.</li>
+</ul>
+Two defects the tests found in AI-written code, and how they were fixed:
+<ul>
+<li>The first autopilot landed only 2 of 100 times: it braked too late, and small corrections rounded to zero. The gains were re-tuned.</li>
+<li>A test computed the pad position from the wrong terrain.</li>
+</ul></p>
+
+<h2 class="pb">Appendix A — <code>stats</code> and <code>health</code> after 62 s of play (Wokwi)</h2>
+<pre>quiet: no $APP/$SYS - type loud to resume
+over the last 62136 ms:
+task     pri  cpu%   stack used/size   period  runs  resp avg/max us  late  over
+input      5   0.0    32/160   words   10 ms  6213    231/290       0 ms    0
+app        4   0.0    46/256   words   20 ms  3107    657/20460     0 ms    1
+telem      3   3.2   170/288   words  100 ms   621   3170/5695      0 ms    0
+display    2  37.9   146/224   words   50 ms  1242  19139/64328    13 ms   30
+health     1   0.0    48/256   words
+shell      1   0.0   156/320   words
+idle       0  58.6    16/64    words
+switches 86893, i2c errors 0, oled 151704 bytes in 1244 flushes, uart tx waits 1584, rx dropped 0
+heartbeats: input=6413 app=3206 display=1282 telem=641
+watchdog fed 256 times, 0 checks starved, missing now 0x00
+last reset: none recorded - a simulator, most likely (CSR2 0x00000000)
+hang: display - watch `health`, LD4 and the screen
+health: NOT feeding the watchdog - missing: display (IWDG resets within 1000 ms on silicon)
+health: no IWDG reset after 1500 ms - no hardware watchdog here? NVIC_SystemReset()
+
+=== SOC3050 final project - Lunar Lander (app "lander") ===</pre>
+<p class="note">Template (steer), same simulator, 30 s: <code>$SYS</code> idle 0 ‰ in 32 of 33 frames;
+<code>stats</code> typed after 30 s got no answer. Before the 2-page budget, the lander's display showed
+<code>over 116</code> of 1285 runs.</p>
+
+<h2>Appendix B — host test output</h2>
+<pre>[1] free fall  PASS crashed after 1200 ms, fell 28 px, hit at 240 Q8 = 46 px/s (safe &lt;= 64 Q8)
+[2] hover      PASS after 2 s: vy 0, y moved 0 Q8
+               PASS fuel used 8000 of 100000 = 8.0 % (80 per step expected)
+[3] landing    PASS falling 64 Q8 (the limit): LANDED     PASS falling 65 Q8: CRASHED
+               PASS drifting 48 Q8 (the limit): LANDED    PASS drifting -49 Q8: CRASHED
+               PASS on the rocks at x 117, falling only 16 Q8: CRASHED
+               PASS one foot over the pad's edge (x 34): CRASHED
+[4] empty tank PASS 20 steps at full stick: vy 80 Q8 (free fall gives 80), thrust 0, fuel 0
+[5] fuzz       PASS 180000 steps (3600 s of play), 292 landings, 409 crashes, out of range on 0
+[6] determinism PASS run 1 "LDR,400000,28,40,-34,144,92,1,1,0,0" = run 2
+[7] autopilot  gravity 2/3/4/6: 25/25/25/25 landed, 0 crashed
+               PASS 100 of 100 landed (limit &gt;= 95); reached level 25 (pad 12 px)
+               PASS longest flight 7200 ms, mean 5135 ms (limit 20 000)
+[8] frame cost 1200 frames: 796 in flight, 19 new scenes, 324 still on the pad
+               PASS in flight: mean 165 bytes = 3712 us at 400 kHz (template: 1088 = 24480 us)
+               PASS any frame, new scenes too: worst 272 bytes (limit 2 pages = 272)
+               PASS a new scene is on the screen after 5 frames = 250 ms (limit 6 = 300 ms)
+               PASS standing on the pad: 0 bytes over 324 frames
+[9] drawing    PASS cabin lit at (30,9), its window dark
+               PASS pad drawn 2 px thick at row 50, columns 85..108
+[10] telemetry PASS longest $LDR body 40 bytes: "LDR,557340,106,17,-102,34,95,1,10,5200,1"
+[11] health    PASS all beating: verdict 0, 4 feeds in 1 s
+               PASS missing bitmap 0x04 (expected 0x04: display)
+               PASS first starved check at 1250 ms (hang at 1000 ms)
+               PASS software reset forced at 2500 ms = 1500 ms after the last feed (limit 1500)
+               PASS one beat each in a window is enough to feed
+26 checks, 0 failed</pre>
+<p class="note">Full, unabridged outputs: <code>docs/logs/host_tests.txt</code>, <code>docs/logs/wokwi_60s_autopilot.txt</code>,
+<code>docs/logs/wokwi_no_oled_spin.txt</code>, <code>docs/logs/wokwi_template_steer_30s.txt</code>.</p>
+
+</body>
+</html>
