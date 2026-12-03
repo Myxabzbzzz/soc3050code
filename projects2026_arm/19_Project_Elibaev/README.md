@@ -130,6 +130,14 @@ to spare. On silicon at 400 kHz the same 272 bytes take ~6.1 ms.
 
 ## Build, test, run
 
+**The demo in one go on Windows: `run-demo.bat`** — it builds, opens VS Code
+with three Chromium switches (`--disable-renderer-backgrounding
+--disable-background-timer-throttling --disable-backgrounding-occluded-windows`)
+and, after you start Wokwi, the station. Without those switches Wokwi in VS Code
+slows to ~7 % whenever its window is covered, e.g. by the station in full
+screen; with them it keeps ~95 % (measured on macOS; minimising VS Code still
+stops it).
+
 Open this folder in VS Code (`.vscode/` is set up for it): **Cmd/Ctrl+Shift+B**
 builds, **F1 → Wokwi: Start Simulator** runs it, and the tasks *Host tests* and
 *Station* are under *Terminal → Run Task*. Or from a terminal:
