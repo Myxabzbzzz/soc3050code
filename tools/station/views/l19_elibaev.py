@@ -17,7 +17,7 @@ import time
 from collections import deque
 
 from . import l19_final as tpl
-from .base import COLOURS, DIM, FG, FONT, GRID, Strip
+from .base import COLOURS, DIM, FG, FONT, FONT_BIG, GRID, Strip
 
 STEP_HZ = tpl.STEP_HZ
 TO_WIN, LIVES = 15, 3                       # app.h: APPLES_TO_WIN, LIVES
@@ -72,16 +72,18 @@ class Apples(tpl.Final):
         label, colour = STATES.get(state, ("?", tpl.BAD))
         c.create_text(x0, y0, anchor="nw", fill=FG, font=tpl.FONT_HUGE,
                       text=f"{caught} / {TO_WIN}   " + "♥" * lives + "♡" * (LIVES - lives))
-        c.create_text(x0 + w, y0 + 2, anchor="ne", fill=colour, font=tpl.FONT_HUGE,
+        # The state on a line of its own: beside the hearts, a long label
+        # ("PLAYING  ROBOT") covered them in a narrow window.
+        c.create_text(x0, y0 + 46, anchor="nw", fill=colour, font=FONT_BIG,
                       text=label + ("  ROBOT" if auto else ""))
-        c.create_text(x0 + w, y0 + 44, anchor="ne", fill=DIM, font=FONT, text=f"games won: {wins}")
+        c.create_text(x0 + w, y0 + 50, anchor="ne", fill=DIM, font=FONT, text=f"games won: {wins}")
         if time.monotonic() - self.app_t > 1.0:
-            c.create_text(x0, y0 + 44, anchor="nw", fill=tpl.BAD, font=FONT,
+            c.create_text(x0, y0 + 72, anchor="nw", fill=tpl.BAD, font=FONT,
                           text=f"no $CAT for {self._age(self.app_t)} - quiet, or a task hung?")
 
         # The field at the board's pixels.
-        top = y0 + 70
-        sh = max(h - 70 - 150, 60)
+        top = y0 + 92
+        sh = max(h - 92 - 150, 60)
         s = max(min(w / tpl.OLED_W, sh / tpl.OLED_H), 0.5)
         ox, oy = x0 + (w - tpl.OLED_W * s) / 2, top
 
