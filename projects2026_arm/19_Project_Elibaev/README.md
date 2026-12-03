@@ -1,5 +1,7 @@
 # Apple Catch — final project on the lesson 19 template
 
+**Team:** Muhammadali Elibaev (U2310073), Vyacheslav Arzumanyants (U2310034), Matvei Aukhadeev (U2310043), Amal Bulatov (U2310065).
+
 **Track A (game).** Target: ST Nucleo-C031C6 (STM32C031C6, Cortex-M0+ at
 48 MHz) on the app board, in Wokwi. Built from `19_Final_Project`: the
 platform (`Main.c`, `shell.c`, `health.c`, `wdog.c`, `prof.c`) is the
