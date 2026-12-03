@@ -203,8 +203,8 @@ columns. A falling apple costs 7–8 data bytes a page instead of 129.</li>
 of one <code>oled_pixel()</code> call per pixel, and <code>oled_text2x()</code> draws the big words the same way. Host test
 [11] compares 2000 random shapes in all three colour modes with the old pixel-at-a-time code: 0 pixels differ.</li>
 </ul>
-<p><code>oled_flush()</code> is unchanged in behaviour, so lessons 12–19 still work as before (they build with 0 warnings and
-grow by 184–244 B of flash).</p>
+<p><code>oled_flush()</code> is unchanged in behaviour, so lessons 12–19 still work as before: they build with 0 warnings,
+grow by 184–244 B of flash, and the host tests of 12, 14, 15, 16, 17, 18 and 19_Final_Project pass.</p>
 
 <h2 class="pb">4. Timing budget</h2>
 <p>Model: in Wokwi one I²C byte costs ~0.11 ms of CPU (measured: a 258-byte flush took 29–32 ms in a temporary timing
@@ -284,6 +284,7 @@ pretend panel. 13 groups, <b>32 checks, 0 failed</b> (output: Appendix B).</p>
 <tr><td>Station key A, then B held 0.8 s, then nothing</td><td>start; basket right; GAME OVER after 5 misses</td><td>basket 55 → 85 px; GOOD TRY, 3 apples caught; 0 <code>over</code> <span class="ok">✓</span></td></tr>
 <tr><td>Remove the OLED from <code>diagram.json</code></td><td><code>no ACK</code>; game runs on</td><td><code>oled : no ACK at 0x3C</code>; robot plays; 0 bytes sent; 0 <code>over</code> <span class="ok">✓</span></td></tr>
 <tr><td><code>spin app</code></td><td>silicon: IWDG reset; Wokwi has no IWDG</td><td><code>$CAT</code> stops; nothing more <span class="ok">✓</span> (as predicted for Wokwi)</td></tr>
+<tr><td>Soak: 248 s (the free CLI's session limit)</td><td>no reset; robot never misses; idle stable</td><td>200 s of the robot: 7 games won, no life lost; <code>$SYS</code> idle 75–96 %, median 89 %; no health warning <span class="ok">✓</span></td></tr>
 <tr><td>Station view, fed the 62 s log</td><td>frames parsed, view drawn</td><td>679 frames, 0 bad, drawn headless <span class="ok">✓</span></td></tr>
 <tr><td>Template (steer), 30 s, <code>stats</code></td><td>(comparison)</td><td>idle 0 % in 32 of 33 <code>$SYS</code>; shell never answered</td></tr>
 </table>
@@ -327,11 +328,9 @@ reset after <code>spin</code>) is an estimate from the model in §4.</li>
 <li><b>R7's margin in Wokwi is thin</b>: the worst frame used 47.4 of 50 ms. A larger byte budget would break it; a smaller one
 would make a new scene take longer than 300 ms (R10).</li>
 <li>Wokwi limits that shaped the tests: there is no IWDG, so the template's software fallback stands in; the I²C byte cost is
-~5× silicon's; the free <code>wokwi-cli</code> plan stops sessions after 5 minutes, so the long Wokwi run is 62 s, and the
+~5× silicon's; the free <code>wokwi-cli</code> plan stops sessions after 5 minutes, so the long Wokwi run is 248 s, and the
 1-hour run is the host fuzz test.</li>
 <li>The station view was checked by feeding it the recorded 62 s Wokwi log headless, not by playing through it live.</li>
-<li>Lesson 18's host test (<code>run.sh</code>) does not start under macOS's bash 3.2, so the shared <code>oled.c</code> change was not
-run through it; lessons 12, 14, 15, 16, 17 and 19_Final_Project's host tests pass.</li>
 <li><code>build.bat</code> and <code>host\run.bat</code> on Windows were not run: builds and tests were made with the macOS
 equivalents (<code>tools/macos/build.sh</code>, <code>host/run.sh</code>) from the same sources.</li>
 <li>There was no separate design-review meeting. The estimates in §4 were computed from the model in §4. They are there to be
@@ -423,7 +422,7 @@ health: no IWDG reset after 1500 ms - no hardware watchdog here? NVIC_SystemRese
                   PASS one beat each in a window is enough to feed
 32 checks, 0 failed</pre>
 <p class="note">Full, unabridged outputs: <code>docs/logs/host_tests.txt</code>, <code>docs/logs/wokwi_62s_robot.txt</code>,
-<code>docs/logs/wokwi_human_game_over.txt</code>, <code>docs/logs/wokwi_no_oled_spin.txt</code>, <code>docs/logs/wokwi_template_steer_30s.txt</code>.</p>
+<code>docs/logs/wokwi_human_game_over.txt</code>, <code>docs/logs/wokwi_248s_soak.txt</code>, <code>docs/logs/wokwi_no_oled_spin.txt</code>, <code>docs/logs/wokwi_template_steer_30s.txt</code>.</p>
 
 </body>
 </html>

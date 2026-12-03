@@ -8,6 +8,7 @@
 | `logs/host_tests.txt` | `sh host/run.sh` output, 32 checks |
 | `logs/wokwi_62s_robot.txt` | 62 s of the robot playing, `stats`, `health`, `hang display` |
 | `logs/wokwi_human_game_over.txt` | A to start, B held, then no hands until GAME OVER, `stats` |
+| `logs/wokwi_248s_soak.txt` | 248 s without a reset: 200 s of the robot (7 wins, no life lost), then keys |
 | `logs/wokwi_no_oled_spin.txt` | the OLED removed from the diagram, then `spin app` |
 | `logs/wokwi_template_steer_30s.txt` | the template, for comparison |
 

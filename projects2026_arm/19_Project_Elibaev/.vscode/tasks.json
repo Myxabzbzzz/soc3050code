@@ -1,0 +1,36 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build Apple Catch",
+            "detail": "Main.elf / Main.hex for Wokwi - then F1 > Wokwi: Start Simulator",
+            "type": "shell",
+            "command": "${workspaceFolder}\\build.bat",
+            "osx": {
+                "command": "sh",
+                "args": ["tools/macos/build.sh", "projects2026_arm/19_Project_Elibaev"],
+                "options": { "cwd": "${workspaceFolder}/../.." }
+            },
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": "$gcc"
+        },
+        {
+            "label": "Host tests (32 checks)",
+            "detail": "app.c, health.c and oled.c compiled with the PC's gcc",
+            "type": "shell",
+            "command": "${workspaceFolder}\\host\\run.bat",
+            "osx": { "command": "sh", "args": ["${workspaceFolder}/host/run.sh"] },
+            "group": "test",
+            "problemMatcher": "$gcc"
+        },
+        {
+            "label": "Station (OLED large + game view)",
+            "detail": "Start the Wokwi simulation first; the station connects to port 4000",
+            "type": "shell",
+            "command": "uv",
+            "args": ["run", "tools/station/station.py"],
+            "options": { "cwd": "${workspaceFolder}/../.." },
+            "problemMatcher": []
+        }
+    ]
+}

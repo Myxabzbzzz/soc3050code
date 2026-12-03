@@ -111,12 +111,21 @@ Against the template's steer and the earlier Lunar Lander, same simulator:
 | app worst response | — | 20.5 ms | **5.0 ms** |
 | watchdog feeds | **0** — health never runs | 4 per second | 4 per second |
 
+A longer soak, as long as the free `wokwi-cli` session allows (248 s, no
+reset): the robot played for 200 s, won 7 games and lost no life; `$SYS` idle
+stayed between 75 % and 96 % (median 89 %); health never stopped feeding. Log:
+`docs/logs/wokwi_248s_soak.txt`.
+
 The worst display frame, 47.4 ms, is a scene change: a 272-byte flush is
 ~30 ms of Wokwi's I²C (traced with a temporary timing print), plus drawing and
 pre-emption by input, app and telem. It fits the 50 ms period with 5 %
 to spare. On silicon at 400 kHz the same 272 bytes take ~6.1 ms.
 
 ## Build, test, run
+
+Open this folder in VS Code (`.vscode/` is set up for it): **Cmd/Ctrl+Shift+B**
+builds, **F1 → Wokwi: Start Simulator** runs it, and the tasks *Host tests* and
+*Station* are under *Terminal → Run Task*. Or from a terminal:
 
 ```
 build.bat            # Windows;  macOS: tools/macos/build.sh projects2026_arm/19_Project_Elibaev
@@ -142,8 +151,8 @@ code) and the same panel contents (host test [9]: a pretend SSD1306 fed by the
 column windows matches RAM). `oled_flush()` still sends whole dirty pages, so
 the other lessons behave as before. All of them build with zero warnings; their
 flash grows by 184–244 B (lesson 16: 31 560 B of 32 768). Host tests of 12, 14,
-15, 16, 17 and 19_Final_Project pass; 18's `run.sh` does not start under
-macOS's bash 3.2 (an empty array under `set -u`), before any of it is compiled.
+15, 16, 17, 18 and 19_Final_Project pass (18's `run.sh` needs bash 4 or later:
+macOS's own bash 3.2 stops on an empty array under `set -u`).
 
 ## Faults
 
