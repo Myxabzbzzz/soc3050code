@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# 19_Final_Project/host - compile the pure-C half with the PC's gcc and run
+# 19_Project_Elibaev/host - compile the pure-C half with the PC's gcc and run
 # the tests.  Exit status 0 = every check passed.  See run.bat.
 set -e
 cd "$(dirname "$0")"

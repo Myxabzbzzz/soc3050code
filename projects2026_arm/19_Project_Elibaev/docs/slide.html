@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Lunar Lander — Results</title>
+<title>Apple Catch — Results</title>
 <style>
   @page { size: 338.67mm 190.5mm; margin: 0; }
   :root { --ink:#eef1f4; --dim:#8b95a3; --rule:#2a313b; --ok:#4cc38a; --bad:#ff6b5e; --bg:#0d1117; --panel:#161b22; }
@@ -21,7 +21,6 @@
   .side { display: flex; flex-direction: column; gap: 14px; }
   .oled { background:#000; padding: 10px; border-radius: 6px; }
   .oled img { width: 100%; image-rendering: pixelated; display:block; }
-  .cap { color: var(--dim); font-size: 13px; margin-top: 4px; }
   .cmp { background: var(--panel); padding: 12px 14px; border-radius: 6px; font-size: 14.5px; }
   .cmp b { font-size: 24px; display:block; }
   .cmp .row { display:flex; justify-content: space-between; align-items: baseline; }
@@ -30,36 +29,36 @@
 </head>
 <body>
 <div>
-  <h1>Lunar Lander — requirement / limit / measured / pass</h1>
-  <div class="sub">Track A · Nucleo-C031C6 + app board in Wokwi · lesson 19 template, game in <code>app.c</code></div>
+  <h1>Apple Catch — requirement / limit / measured / pass</h1>
+  <div class="sub">Track A · Nucleo-C031C6 + app board in Wokwi · lesson 19 template · A = left, B = right, catch 10 to win</div>
   <table>
     <tr><th>#</th><th>Requirement</th><th>Limit</th><th>Measured</th><th>Pass</th></tr>
-    <tr><td>R1</td><td>I²C bytes per flying frame, mean</td><td class="lim">≤ 450 B</td><td class="m">165 B</td><td class="p ok">PASS</td></tr>
-    <tr><td>R2</td><td>Worst frame, new scenes too</td><td class="lim">≤ 544 B</td><td class="m">272 B</td><td class="p ok">PASS</td></tr>
-    <tr><td>R3</td><td>Still frame on the pad</td><td class="lim">0 B</td><td class="m">0 B</td><td class="p ok">PASS</td></tr>
-    <tr><td>R4</td><td>Autopilot landings</td><td class="lim">≥ 95 / 100</td><td class="m">100 / 100 · Wokwi 8 / 8</td><td class="p ok">PASS</td></tr>
-    <tr><td>R5</td><td>Landing rule at its limit</td><td class="lim">64 lands, 65 crashes</td><td class="m">exact</td><td class="p ok">PASS</td></tr>
+    <tr><td>R1</td><td>I²C bytes per playing frame, mean</td><td class="lim">≤ 100 B</td><td class="m">32 B</td><td class="p ok">PASS</td></tr>
+    <tr><td>R2</td><td>Worst frame, new scenes too</td><td class="lim">≤ 272 B</td><td class="m">272 B</td><td class="p ok">PASS</td></tr>
+    <tr><td>R3</td><td>Frame where nothing moved</td><td class="lim">0 B</td><td class="m">0 B</td><td class="p ok">PASS</td></tr>
+    <tr><td>R4</td><td>Every apple reachable (robot, 100 games)</td><td class="lim">0 misses</td><td class="m">1000 / 1000 · Wokwi 21 / 21</td><td class="p ok">PASS</td></tr>
+    <tr><td>R5</td><td>Slow player (1 s late) wins</td><td class="lim">≥ 95 / 100</td><td class="m">100 / 100</td><td class="p ok">PASS</td></tr>
     <tr><td>R6</td><td>1 h fuzz: state out of range</td><td class="lim">0</td><td class="m">0 / 180 000</td><td class="p ok">PASS</td></tr>
-    <tr><td>R7</td><td>Display deadlines missed (<code>over</code>)</td><td class="lim">0</td><td class="m">30 / 1242 (was 116)</td><td class="p bad">FAIL*</td></tr>
-    <tr><td>R8</td><td>Stack high-water after 60 s</td><td class="lim">≤ 75 %</td><td class="m">65 %</td><td class="p ok">PASS</td></tr>
-    <tr><td>R9</td><td>Watchdog starved checks</td><td class="lim">0</td><td class="m">0 (256 feeds)</td><td class="p ok">PASS</td></tr>
+    <tr><td>R7</td><td>Display deadlines missed (<code>over</code>)</td><td class="lim">0</td><td class="m">0 / 1246</td><td class="p ok">PASS</td></tr>
+    <tr><td>R8</td><td>Stack high-water after 60 s</td><td class="lim">≤ 75 %</td><td class="m">63 %</td><td class="p ok">PASS</td></tr>
+    <tr><td>R9</td><td>Watchdog starved checks</td><td class="lim">0</td><td class="m">0 (257 feeds)</td><td class="p ok">PASS</td></tr>
     <tr><td>R10</td><td>New scene on the screen</td><td class="lim">≤ 300 ms</td><td class="m">250 ms</td><td class="p ok">PASS</td></tr>
   </table>
 </div>
 <div class="side">
-  <div class="oled"><img src="img/shot_fly.png" alt="Lander in flight"></div>
-  <div class="oled"><img src="img/shot_landed.png" alt="Landed"></div>
+  <div class="oled"><img src="img/shot_play.png" alt="Playing"></div>
+  <div class="oled"><img src="img/shot_win.png" alt="You win"></div>
   <div class="cmp">
-    <div class="row"><span>idle CPU</span><span>template → lander</span></div>
-    <b>0 % → 59 %</b>
+    <div class="row"><span>idle CPU</span><span>template → game</span></div>
+    <b>0 % → 88 %</b>
   </div>
   <div class="cmp">
-    <div class="row"><span>OLED per frame</span><span>template → lander</span></div>
-    <b>1088 B → 165 B</b>
+    <div class="row"><span>OLED per frame</span><span>template → game</span></div>
+    <b>1088 B → 32 B</b>
   </div>
 </div>
-<div class="foot">Methods: host tests [3] [5] [7] [8] (26/26 pass) · Wokwi <code>stats</code> / <code>health</code> after 62 s of autopilot play.
-* Wokwi I²C ≈ 0.1 ms/byte; on silicon at 400 kHz a 2-page frame is ≈ 6.5 ms of the 50 ms period (estimate, not run on hardware).
+<div class="foot">Methods: host tests (32/32 pass) · Wokwi <code>stats</code> / <code>health</code> after 62 s of the robot playing.
+How: only changed <i>columns</i> go over I²C, ≤ 272 B a frame; drawing writes whole bytes, not pixels (_lib/oled.c).
 Fault demo: <code>hang display</code> → health stops feeding → reset after 1.5 s.</div>
 </body>
 </html>

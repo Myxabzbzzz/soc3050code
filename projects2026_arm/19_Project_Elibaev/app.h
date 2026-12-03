@@ -1,5 +1,5 @@
 /*
- * app.h - THE PLUG-IN INTERFACE.  Project: LUNAR LANDER.
+ * app.h - THE PLUG-IN INTERFACE.  Project: APPLE CATCH.
  *
  * The template (Main.c) owns the hardware, the tasks, the locks and the
  * watchdog.  The game owns its own state and nothing else.  It is called
@@ -8,13 +8,13 @@
  *
  *   app_init()        once, before the scheduler starts
  *   app_step()        from the APP task, every APP_PERIOD_MS, with the latest
- *                     controls: physics, landing rules, levels, autopilot.
+ *                     controls: the basket, the falling apple, the score.
  *   app_draw()        from the DISPLAY task, ~20 times a second.  Unlike the
  *                     template's steer, it does NOT start from a cleared
  *                     screen: it erases only what moved, so a frame costs
- *                     only the pages that changed (README, "Frame cost").
+ *                     only the columns that changed (README, "Frame cost").
  *   app_telemetry()   from the TELEMETRY task, 10 times a second: one
- *                     "LDR,..." frame body for the station and host.py.
+ *                     "CAT,..." frame body for the station and host.py.
  *
  * RULES kept from the template (the host test harness depends on them):
  *   - no "stm32c031xx.h", no register, no os_*() call;
@@ -29,7 +29,7 @@
 #include <stdint.h>
 #include "pad.h"
 
-#define APP_NAME       "lander"    /* printed in the banner                  */
+#define APP_NAME       "apples"    /* printed in the banner                  */
 #define APP_PERIOD_MS  20u         /* app_step() rate: 50 Hz                 */
 
 void app_init(uint32_t seed);
@@ -41,32 +41,44 @@ int  app_telemetry(char *body, size_t n);
 void app_sound(uint32_t hz, uint32_t ms);     /* a tone; returns at once     */
 
 /* ---- the game's rules, in numbers (the requirements test these) --------- */
-#define FUEL_MAX     100000        /* a full tank; the HUD shows it in %     */
-#define THRUST_MAX   10            /* main engine, Q8 px/step^2 at stick 100 */
-#define SIDE_MAX     4             /* side jets,   Q8 px/step^2 at stick 100 */
-#define V_MAX        512           /* speed cap: 2 px/step = 100 px/s        */
-#define LAND_VY      64            /* safe touchdown: falling <= 12.5 px/s   */
-#define LAND_VX      48            /* and drifting <= 9.4 px/s               */
-#define LANDED_MS    2000u         /* the "LANDED" screen, then next level   */
+#define APPLES_TO_WIN  10          /* catch this many and you win            */
+#define LIVES          5           /* misses allowed: the 5th ends the game  */
+#define BASKET_V       256         /* Q8 px/step at a held button: 50 px/s   */
+#define CATCH_R        13          /* caught if |apple - basket| <= 13 px    */
+#define V_START        80          /* first apple: Q8 px/step = 15.6 px/s    */
+#define V_CATCH        6           /* every catch: a little faster           */
+#define V_MISS         16          /* every miss: slower, never < V_START    */
+#define APPLE_GAP_MS   500u        /* between one apple and the next         */
+#define END_MS         1500u       /* end screens ignore buttons this long   */
+#define KNOB_SLACK     30          /* knob turned more than this: it steers  */
 
-enum { ST_TITLE, ST_FLY, ST_LANDED, ST_CRASHED };
+/* The field, in px.  The apple drops from DROP_Y and is decided when its
+ * bottom reaches the basket's rim: its centre at CATCH_Y. */
+#define DROP_Y         13
+#define CATCH_Y        54
+#define BASKET_Y       57          /* the rim; the basket fills rows 57..63  */
+#define BASKET_MIN     10          /* the basket is 21 px: centre 10..117    */
+#define BASKET_MAX     117
+
+enum { ST_TITLE, ST_PLAY, ST_WIN, ST_OVER };
 
 /* ---- read-only view for tests and the shell ----------------------------- */
 typedef struct {
-    int32_t  x, y;          /* lander: centre of its FEET, Q8 px            */
-    int32_t  vx, vy;        /* velocity, Q8 px per step; vy > 0 = falling   */
-    int32_t  g;             /* gravity, Q8 px/step^2 - set by the knob      */
-    int32_t  fuel;          /* 0..FUEL_MAX                                  */
-    int32_t  thrust;        /* main engine this step, 0..100 (the flame)    */
-    uint8_t  state;         /* ST_*                                         */
-    uint8_t  autopilot;     /* 1 = SEL handed the stick to the autopilot    */
-    uint8_t  level;         /* 1.. ; the pad narrows as it grows            */
-    uint8_t  pad_x, pad_w, pad_y;       /* landing pad: columns, surface row */
-    uint8_t  ground[128];   /* surface row of the terrain, per column       */
-    uint32_t terrain_id;    /* +1 per new terrain: tells draw to repaint    */
-    uint32_t score, best;   /* best survives every restart                  */
-    uint32_t last_points;   /* what the last landing paid                   */
-    uint32_t landings, crashes;
+    int32_t  basket;        /* basket centre, Q8 px                          */
+    int32_t  ax, ay;        /* apple centre, Q8 px                           */
+    int32_t  vy;            /* apple falling speed, Q8 px per step           */
+    uint8_t  state;         /* ST_*                                          */
+    uint8_t  autopilot;     /* 1 = SEL handed the basket to the robot        */
+    uint8_t  caught;        /* this game: 0..APPLES_TO_WIN                   */
+    uint8_t  lives;         /* this game: LIVES..0                           */
+    uint8_t  apple_on;      /* 0 while the next apple waits to drop          */
+    uint8_t  knob_on;       /* 1 = the knob steers: it moved last            */
+    uint8_t  note;          /* next note of the end screen's tune            */
+    uint8_t  stale;         /* buttons still held from the start press       */
+    int16_t  knob_ref;      /* the knob when something else last steered     */
+    uint32_t wait_ms;       /* time left before the next apple drops         */
+    uint32_t apples;        /* apples dropped, all games                     */
+    uint32_t catches, misses, wins, games;
     uint32_t time_ms, state_ms;         /* total, and since the last state  */
 } app_state_t;
 

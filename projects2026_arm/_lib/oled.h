@@ -53,12 +53,13 @@ void oled_sprite(int x, int y, int w, int h, const uint8_t *bits, int colour);
 /* 5x7 text in a 6x8 cell.  ASCII 32..126.  Returns the x after the text. */
 int  oled_char(int x, int y, char c, int colour);
 int  oled_text(int x, int y, const char *s, int colour);
+int  oled_text2x(int x, int y, const char *s, int colour);  /* 12x16 cells */
 int  oled_printf(int x, int y, const char *fmt, ...)
      __attribute__((format(printf, 3, 4)));            /* integers only: nano */
 
 /* ---- to the panel ------------------------------------------------------ */
 int  oled_flush(void);              /* send dirty pages; 0 or an I2C error   */
-int  oled_flush_max(int max);       /* the same, at most `max` pages a call  */
+int  oled_flush_budget(uint32_t max_bytes);  /* changed columns only, <= max_bytes */
 void oled_invalidate(void);         /* mark every page dirty: full repaint   */
 int  oled_contrast(uint8_t level);  /* 0..255                                */
 int  oled_invert(int on);           /* hardware invert, no RAM change        */

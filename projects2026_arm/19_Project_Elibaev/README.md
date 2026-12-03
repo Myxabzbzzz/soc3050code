@@ -1,133 +1,162 @@
-# Lunar Lander — final project on the lesson 19 template
+# Apple Catch — final project on the lesson 19 template
 
 **Track A (game).** Target: ST Nucleo-C031C6 (STM32C031C6, Cortex-M0+ at
 48 MHz) on the app board, in Wokwi. Built from `19_Final_Project`: the
 platform (`Main.c`, `shell.c`, `health.c`, `wdog.c`, `prof.c`) is the
-template's, with two changes in `Main.c`; the game is `app.c`; one function
-was added to `_lib/oled.c`.
+template's, with the display task changed in `Main.c`; the game is `app.c`;
+`_lib/oled.c` gained column windows, a byte-budget flush and byte-wide
+drawing.
 
-Report, slide and design documents: [`docs/`](docs/) — `report.pdf` is the
-one handed in.
+Report, slide and logs: [`docs/`](docs/) — `report.pdf` is the one handed in.
 
 ## What it is
 
-The template's demo, *steer*, moves a ball with the stick. Here the ball
-becomes a lander: the same Q8 fixed-point physics plus **gravity**, a **main
-engine**, **side jets** and a **fuel tank**. Touch the flat pad slowly enough
-and you score; touch the rocks, or the pad too fast, and you crash. Every
-level brings new terrain and a narrower pad (24 px down to 12).
+Apples fall from the top of the screen, one at a time. Move the basket under
+each one before it lands. **Catch 10 and you win; miss 5 and the game is
+over.** It is made so that anyone can win, first time:
+
+- the apple always drops within half of what the basket can travel while it
+  falls, so a player who starts moving halfway through the fall still gets
+  there;
+- it falls slowly (15.6 px/s, about 3 s to the basket), a little faster after
+  each catch, and slower again after a miss;
+- the basket is 21 px wide and catches anything within 13 px of its centre;
+- the button that started the game does not also move the basket.
 
 | Control | Does |
 |---|---|
-| stick up | main engine (nothing pushes down) |
-| stick left / right | side jets |
-| knob | gravity 2..6 Q8 px/step² — the difficulty |
-| A | start / try again |
-| B | back to the title (best score kept) |
-| SEL (stick press) | autopilot on / off |
+| A (held) — the left button, blue | basket left |
+| B (held) — the right button, red | basket right |
+| A or B | start / play again |
+| stick left / right | basket left / right, as fast as it is pushed |
+| knob | turn it and the basket follows, left end to right end |
+| SEL (stick press) | the robot plays, and back |
 
-Station keys: arrows = stick, `a`, `b`, `s` = SEL, `1`-`5` = knob.
+Station keys: `a`, `b`, arrows, `1`-`5` = knob, `s` = robot.
 
 ## What was upgraded in the template, and why
 
-1. **steer → lander.** Physics in three lines a step:
-   `vy += g - thrust`, `vx += side`, `x += vx; y += vy` (all Q8, no floats).
-   A landing counts when every foot is on the pad, falling ≤ `LAND_VY`
-   (64 Q8 = 12.5 px/s) and drifting ≤ `LAND_VX` (48 Q8 = 9.4 px/s).
+1. **steer → Apple Catch.** The same shape as steer: one state struct, an
+   integer step driven only by `dt_ms` and the pad, a draw function, one
+   telemetry line. Positions and speeds are Q8 fixed point; no floats.
 2. **Frame cost — Lab Part 5 of the template.** The template's display task
    cleared the screen and redrew it every frame: 1088 bytes on I²C even when
-   nothing moved — about 106 ms in Wokwi's I²C, longer than the 50 ms frame.
-   - `Main.c` no longer calls `oled_clear()`; `app_draw()` repaints
-     everything only when the scene changes, and otherwise erases the lander
-     where it was, mends the ground under it and draws it where it is. The
-     HUD is rewritten at most every 4th frame (5 Hz), and only when its text
-     changes. A flying frame costs **165 bytes on average**, a still frame **0**.
-   - **A page budget.** The display task sends at most 2 changed pages a
-     frame (`oled_flush_max(2)`, new in `_lib/oled.c`). A new scene (8 pages)
-     goes out as a wipe over 4–5 frames instead of one frame that overruns
-     its period. Display deadlines missed in Wokwi dropped from 116 to 30.
-3. **The template's PD bot → an autopilot inside the game.** SEL hands the
-   stick to it: hold height until over the pad, then descend slower the
-   nearer the ground, with hover thrust (g) as feed-forward. The same code
-   runs on the board and in the host test.
+   nothing moved — about 106 ms in Wokwi's I²C, longer than the 50 ms frame,
+   so the CPU was 0 % idle and the watchdog task never ran.
+   - `app_draw()` repaints only when the scene changes (title, play, win,
+     game over). Otherwise it erases the apple and the basket where they were
+     and draws them where they are; the HUD rewrites only the letters and
+     hearts that changed.
+   - **Column windows** (`_lib/oled.c`). The library already sent only dirty
+     pages; now it also remembers which columns of each page changed, and
+     `oled_flush_budget()` sends only that window. A falling apple costs ~8
+     data bytes a page, not 129. **A playing frame costs 32 bytes on average,
+     a still frame 0.**
+   - **A byte budget.** At most 272 bytes a frame (two full pages). A new scene
+     (8 pages) goes out as a wipe over 5 frames instead of one frame that
+     overruns its period.
+   - **Byte-wide drawing** (`_lib/oled.c`). Sprites, rectangles, lines and text
+     now write a whole column byte at a time instead of one `oled_pixel()` per
+     pixel. Traced in Wokwi: drawing a screen of text took 23–36 ms under
+     `app_lock`, which delayed the app task and made the display miss its
+     deadline. Same pixels (host test [11]), far fewer operations.
+     `oled_text2x()` draws the big words.
+3. **The template's PD bot → a robot in the game.** SEL hands the basket to
+   it; it is also the test that every apple is reachable.
 
 ## Requirements and results
 
 | # | Requirement | Limit | Measured | Method | Pass |
 |---|---|---|---|---|---|
-| R1 | I²C bytes per flying frame, mean | ≤ 450 B | **165 B** (template 1088) | host test [8] | yes |
-| R2 | I²C bytes, worst frame, new scenes too | ≤ 544 B (4 pages) | **272 B** (2 pages) | host test [8] | yes |
-| R3 | Bytes for a still frame (on the pad) | 0 | **0** over 324 frames | host test [8] | yes |
-| R4 | Autopilot landings, 4 gravities × 25 | ≥ 95 / 100 | **100 / 100** host, up to level 25; **8 / 8** in 62 s of Wokwi | host test [7], Wokwi | yes |
-| R5 | Landing rule exact at its limits | 64 lands, 65 crashes | **as specified** | host test [3] | yes |
-| R6 | 1 h of random input: state out of range | 0 | **0** of 180 000 steps | host test [5] | yes |
-| R7 | Display deadlines missed (`over`) | 0 | **30 of 1242 (2.4 %) in Wokwi** (116 before the page budget); silicon estimate 0 | `stats` | **no** (Wokwi) |
-| R8 | Stacks after 60 s of play | ≤ 75 % | **max 65 %** (display 146/224 words) | `stats` | yes |
-| R9 | Watchdog fed during play | no starved check | **256 feeds, 0 starved** | `health` | yes |
+| R1 | I²C bytes per playing frame, mean | ≤ 100 B | **32 B** (template 1088) | host test [8] | yes |
+| R2 | I²C bytes, worst frame, new scenes too | ≤ 272 B | **272 B** | host test [8] | yes |
+| R3 | Bytes for a frame where nothing moved | 0 | **0** over 388 frames | host test [8] | yes |
+| R4 | Every apple reachable: the robot, 100 games | 0 misses | **1000 caught, 0 missed**; Wokwi 21 caught, 0 missed | host test [4], Wokwi | yes |
+| R5 | A slow player (sees each apple 1 s late) wins | ≥ 95 / 100 | **100 / 100**, buttons or knob | host test [5] | yes |
+| R6 | 1 h of random input: state out of range | 0 | **0** of 180 000 steps | host test [6] | yes |
+| R7 | Display deadlines missed (`over`) | 0 | **0 of 1246** in Wokwi (Lunar Lander: 30) | `stats` | yes |
+| R8 | Stacks after 60 s of play | ≤ 75 % | **max 63 %** (display 140/224 words) | `stats` | yes |
+| R9 | Watchdog fed during play | no starved check | **257 feeds, 0 starved** | `health` | yes |
 | R10 | A new scene fully on the screen | ≤ 300 ms | **250 ms** (5 frames) | host test [8] | yes |
 
-### Measured in Wokwi (wokwi-cli 0.29.1, 2026-12-02)
+R5 in more detail (host test [5], 100 games each): a player who reacts 0.5 s
+or 1.0 s after each apple appears misses nothing; at 1.2 s they miss 25
+apples over 100 games and still win all 100; at 1.5 s, 135 misses, still
+100 wins — the slowdown after a miss carries them.
 
-62 s of autopilot play, then `stats` (full log: `docs/logs/`):
+### Measured in Wokwi (wokwi-cli 0.29.1, 2026-12-03)
+
+62 s of the robot playing, then `stats` (full log: `docs/logs/`):
 
 ```
 task     pri  cpu%   stack used/size   period  runs  resp avg/max us  late  over
-input      5   0.0    32/160   words   10 ms  6213    231/290       0 ms    0
-app        4   0.0    46/256   words   20 ms  3107    657/20460     0 ms    1
-telem      3   3.2   170/288   words  100 ms   621   3170/5695      0 ms    0
-display    2  37.9   146/224   words   50 ms  1242  19139/64328    13 ms   30
+input      5   0.0    32/160   words   10 ms  6231    228/262       0 ms    0
+app        4   0.0    32/256   words   20 ms  3115    158/4991      0 ms    0
+telem      3   3.2   170/288   words  100 ms   623   3095/5585      0 ms    0
+display    2   8.7   140/224   words   50 ms  1246   4563/47437     6 ms    0
 health     1   0.0    48/256   words
-shell      1   0.0   156/320   words
-idle       0  58.6    16/64    words
-switches 86893, i2c errors 0, oled 151704 bytes in 1244 flushes, uart tx waits 1584, rx dropped 0
-watchdog fed 256 times, 0 checks starved, missing now 0x00
+shell      1   0.0   160/320   words
+idle       0  87.9    16/64    words
+switches 121376, i2c errors 0, oled 20382 bytes in 1247 flushes, uart tx waits 1703, rx dropped 0
+watchdog fed 257 times, 0 checks starved, missing now 0x00
 ```
 
-Against the template's steer, same simulator:
+Against the template's steer and the earlier Lunar Lander, same simulator:
 
-| | template (steer) | Lunar Lander |
-|---|---|---|
-| idle, `$SYS` | **0 %** | 95 % on the title, 59 % mean in flight (min 31 %) |
-| OLED traffic | 7.7 kB/s | 2.4 kB/s, 0 when still |
-| watchdog feeds | **0** — health never runs | 4 per second |
-| `stats` typed after 30 s | **no answer** — the shell never runs | answers |
+| | template (steer) | Lunar Lander | Apple Catch |
+|---|---|---|---|
+| idle CPU | **0 %** | 59 % | **88 %** |
+| OLED traffic | 7.7 kB/s | 2.4 kB/s | **0.33 kB/s** |
+| display `over` in 62 s | — (shell never answered) | 30 | **0** |
+| app worst response | — | 20.5 ms | **5.0 ms** |
+| watchdog feeds | **0** — health never runs | 4 per second | 4 per second |
 
-Wokwi's I²C costs ~0.1 ms of CPU a byte (I2C1 is set to 400 kHz, which on
-silicon is 22.5 µs a byte). The display's mean response, 19.1 ms, is its
-122-byte mean frame plus pre-emption by input, app and telem. The 30 missed
-deadlines are frames whose response reached up to 64 ms; a 2-page frame
-alone is ~29 ms there. On silicon the same 2 pages take ~6.5 ms.
+The worst display frame, 47.4 ms, is a scene change: a 272-byte flush is
+~30 ms of Wokwi's I²C (traced with a temporary timing print), plus drawing and
+pre-emption by input, app and telem. It fits the 50 ms period with 5 %
+to spare. On silicon at 400 kHz the same 272 bytes take ~6.1 ms.
 
 ## Build, test, run
 
 ```
 build.bat            # Windows;  macOS: tools/macos/build.sh projects2026_arm/19_Project_Elibaev
-host\run.bat         # Windows;  macOS/Linux: sh host/run.sh   -> 26 checks, 0 failed
+host\run.bat         # Windows;  macOS/Linux: sh host/run.sh   -> 32 checks, 0 failed
 simulate.bat         # or in VS Code: Wokwi: Start Simulator, pick this folder's wokwi.toml
-uv run tools/station/station.py      # from the repository root: OLED large + the lander view
+uv run tools/station/station.py      # from the repository root: OLED large + the game view
 ```
 
-Build (Arm GNU Toolchain 15.3, macOS): **FLASH 20 268 B / 32 KB (62 %),
-RAM 10 824 B / 12 KB (88 %), zero warnings** — 1.4 KB of RAM headroom.
+Build (Arm GNU Toolchain 15.3, macOS): **FLASH 20 284 B / 32 KB (61.9 %),
+RAM 10 680 B / 12 KB (86.9 %), zero warnings** — 1.6 KB of RAM headroom.
 
-Station view: `tools/station/views/l19_elibaev.py`, frames `$LDR` and `$SYS`.
+Station view: `tools/station/views/l19_elibaev.py`, frames `$CAT` and `$SYS`.
 
-`$LDR,<ms>,<x px>,<y px>,<vx Q8>,<vy Q8>,<fuel %>,<state>,<level>,<score>,<auto>`
-at 10 Hz; `$SYS` as in the template. State: 0 title, 1 flying, 2 landed,
-3 crashed.
+`$CAT,<ms>,<basket px>,<apple x>,<apple y>,<vy Q8>,<caught>,<lives>,<state>,<wins>,<auto>`
+at 10 Hz (apple x, y = -1 while none falls); `$SYS` as in the template.
+State: 0 title, 1 playing, 2 won, 3 game over.
+
+### The shared library change
+
+`_lib/oled.c` is shared by lessons 12-19. Its output is unchanged — the same
+pixels (host test [11]: 2000 random shapes against the old pixel-at-a-time
+code) and the same panel contents (host test [9]: a pretend SSD1306 fed by the
+column windows matches RAM). `oled_flush()` still sends whole dirty pages, so
+the other lessons behave as before. All of them build with zero warnings; their
+flash grows by 184–244 B (lesson 16: 31 560 B of 32 768). Host tests of 12, 14,
+15, 16, 17 and 19_Final_Project pass; 18's `run.sh` does not start under
+macOS's bash 3.2 (an empty array under `set -u`), before any of it is compiled.
 
 ## Faults
 
 | Fault | Defined behaviour | Seen in Wokwi |
 |---|---|---|
 | `hang display` (a task stops) | health stops feeding; IWDG resets ≤ 1000 ms on silicon; software reset after 1500 ms where there is no IWDG | `missing: display`, then `NVIC_SystemReset()`, banner again — **the demo fault** |
-| `spin app` (a runaway at priority 4) | everything below app starves, health too; only the IWDG can reset | `$LDR` stops, nothing more: Wokwi has no IWDG, so it stays frozen (silicon: reset ≤ 1000 ms, not verified) |
-| no OLED on the bus | banner says `no ACK at 0x3C`; the game, telemetry and shell run on | 2 autopilot landings in 9 s, `oled 0 bytes`, 0 `over` |
-| empty tank | engine and jets do nothing; the lander falls | host test [4] |
+| `spin app` (a runaway at priority 4) | everything below app starves, health too; only the IWDG can reset | `$CAT` stops, nothing more: Wokwi has no IWDG, so it stays frozen (silicon: reset ≤ 1000 ms, not verified) |
+| no OLED on the bus | banner says `no ACK at 0x3C`; the game, telemetry and shell run on | robot played 9 s, `oled 0 bytes`, `i2c errors 0`, 0 `over` |
+| nobody plays | five apples land, GAME OVER, the board waits for A or B | host test [1]: over after 27.4 s; Wokwi: GAME OVER screen, 3 caught |
 
 ## Not verified
 
-- Anything on real silicon: R7 there is an estimate, and so is the IWDG
-  reset after `spin`.
-- Where exactly the 30 Wokwi overruns come from (max 64 ms against ~36 ms
-  expected) was not traced.
+- Anything on real silicon: the silicon timings are estimates, and so is the
+  IWDG reset after `spin`.
+- `build.bat` and `host\run.bat` on Windows: built and tested with the macOS
+  equivalents from the same sources.

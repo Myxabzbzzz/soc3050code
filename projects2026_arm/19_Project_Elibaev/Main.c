@@ -1,5 +1,5 @@
 /*
- * Main.c - SOC3050 final project: LUNAR LANDER, on the lesson 19 template
+ * Main.c - SOC3050 final project: APPLE CATCH, on the lesson 19 template
  *          ST Nucleo-C031C6, STM32C031C6, Cortex-M0+ at 48 MHz, app board
  *
  * Every app-board subsystem, wired together the way a product would be.
@@ -9,8 +9,8 @@
  *   task      rate     prio  does                                   beats?
  *   input     100 Hz    5    buttons + stick + knob; owns the buzzer  yes
  *   app        50 Hz    4    app_step(): your logic                   yes
- *   telem      10 Hz    3    $LDR frames; $SYS once a second          yes
- *   display    20 Hz    2    app_draw(), then <= 2 pages over I2C     yes
+ *   telem      10 Hz    3    $CAT frames; $SYS once a second          yes
+ *   display    20 Hz    2    app_draw(), then <= 272 B over I2C       yes
  *   health      4 Hz    1    refresh the watchdog if ALL beat; LD4    -
  *   shell     on input  1    stats, health, scan, hang, spin, reset   -
  *   idle      always    0    (the kernel's) - whatever is left over
@@ -33,7 +33,7 @@
  *     tell the keyboard from the board;
  *   - display copies the OLED to it as $FB frames (mirror.h), but only while
  *     the station keeps asking with $MIRROR,1;
- *   - its view of THIS project, tools/station/views/l19_elibaev.py, draws $LDR
+ *   - its view of THIS project, tools/station/views/l19_elibaev.py, draws $CAT
  *     and $SYS; it inherits the template view's $SYS half.
  *
  * Build:     build.bat          (LIBS=retarget os uart proto i2c oled adc pad beep keys kbd mirror)
@@ -69,7 +69,7 @@
 #define INPUT_MS        10u
 #define TEL_MS          100u
 #define DISPLAY_MS      50u
-#define FRAME_PAGES     2           /* OLED pages a frame may send: 272 B     */
+#define FRAME_BUDGET    272u        /* bytes a frame may put on I2C (2 pages) */
 #define HEALTH_MS       250u        /* 4 refreshes per 1000 ms IWDG timeout   */
 #define FORCE_AFTER_MS  1500u       /* hardware should have reset by now      */
 
@@ -229,7 +229,8 @@ static void task_app(void *arg)
 
 /* ============================================================================
  *  display - 20 Hz, low priority.  Draw into RAM under app_lock (fast), then
- *  send up to FRAME_PAGES changed pages under bus_lock (slow: ~27 ms in Wokwi).
+ *  send the changed columns under bus_lock, at most FRAME_BUDGET bytes (slow
+ *  in Wokwi: ~0.1 ms a byte).
  *  The app is never blocked by the I2C transfer - only by the drawing.
  * ============================================================================ */
 static void task_display(void *arg)
@@ -241,18 +242,19 @@ static void task_display(void *arg)
         prof_begin(&prof[T_DISPLAY], last, os_ticks());
         fault_point(T_DISPLAY);
 
-        /* No oled_clear() here, unlike the template: the lander's app_draw()
-         * erases only what moved, so a frame sends only the changed pages. */
+        /* No oled_clear() here, unlike the template: the game's app_draw()
+         * erases only what moved, so a frame sends only the changed columns. */
         os_mutex_lock(&app_lock);
         app_draw();
         os_mutex_unlock(&app_lock);
 
-        /* At most FRAME_PAGES pages a frame, not all that changed: a full
-         * repaint (8 pages, ~106 ms of Wokwi's I2C) would overrun the 50 ms
-         * period, so it goes out as a wipe over 4 frames instead. */
+        /* Only the columns that changed, and at most FRAME_BUDGET bytes a
+         * frame: a full repaint (8 pages, ~106 ms of Wokwi's I2C) would
+         * overrun the 50 ms period, so it goes out as a wipe over 4-5 frames
+         * instead.  A falling apple costs ~30 bytes a frame. */
         if (oled_ok) {
             os_mutex_lock(&bus_lock);
-            int rc = oled_flush_max(FRAME_PAGES);
+            int rc = oled_flush_budget(FRAME_BUDGET);
             os_mutex_unlock(&bus_lock);
             if (rc != 0) { i2c_errors++; }
         }
@@ -372,7 +374,7 @@ int main(void)
 {
     boot_flags = wdog_reset_flags();           /* first: before anything resets */
     uart_init(SystemCoreClock, BAUD);
-    printf("\n=== SOC3050 final project - Lunar Lander (app \"%s\") ===\n", APP_NAME);
+    printf("\n=== SOC3050 final project - Apple Catch (app \"%s\") ===\n", APP_NAME);
     printf("  reset    : %s (CSR2 0x%08lX)\n", wdog_reset_cause(boot_flags),
            (unsigned long)boot_flags);
 
@@ -401,7 +403,7 @@ int main(void)
     printf("  watchdog : IWDG %u ms%s, fed by health every %u ms if all %u tasks beat\n",
            WDOG_TIMEOUT_MS, w == 0 ? "" : " (update flags stuck)", HEALTH_MS, (unsigned)T_WATCHED);
     printf("  shell    : help  stats  health  scan  hang <task>  spin <task>  reset  quiet  loud\n");
-    printf("  station  : uv run tools/station/station.py - the OLED large, $LDR/$SYS charts, keys\n");
+    printf("  station  : uv run tools/station/station.py - the OLED large, $CAT/$SYS charts, keys\n");
     printf("%s\n", KEYS_HELP);              /* say() needs the scheduler running */
     kbd_init(&kbd);
     beep(660, 60, 0);

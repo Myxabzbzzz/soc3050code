@@ -43,8 +43,8 @@ void send_body(const char *body, int len);     /* $BODY*CS\n */
 void send_raw(const char *buf, size_t len);    /* a ready-made line, no printf */
 
 /* The station's keys (kbd.h), as the banner and the '?' key print them. */
-#define KEYS_HELP "  keys     : up = engine, l/r = jets, a = start, b = title, s = autopilot," \
-                  " 1-5 = gravity, ? = this list\n"
+#define KEYS_HELP "  keys     : a = left, b = right (and start), l/r arrows = move, s = robot," \
+                  " 1-5 = knob, ? = this list\n"
 void print_keys(void);                         /* shell.c: say(KEYS_HELP)     */
 
 void task_shell(void *arg);                    /* shell.c */

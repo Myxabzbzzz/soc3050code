@@ -29,7 +29,21 @@
 
 static uint8_t  fb[OLED_PAGES][1 + OLED_W];   /* [0] = 0x40, then 128 columns */
 static uint8_t  dirty;                         /* bit p = page p changed       */
+static uint8_t  lo[OLED_PAGES], hi[OLED_PAGES]; /* its changed columns, if dirty */
 static uint32_t bytes_sent, flushes;
+
+/* Page p changed in columns x0..x1: widen its window, or open one. */
+static void touch(int p, int x0, int x1)
+{
+    if (!(dirty & (1u << p))) {
+        lo[p] = (uint8_t)x0;
+        hi[p] = (uint8_t)x1;
+        dirty |= (uint8_t)(1u << p);
+    } else {
+        if (x0 < lo[p]) { lo[p] = (uint8_t)x0; }
+        if (x1 > hi[p]) { hi[p] = (uint8_t)x1; }
+    }
+}
 
 /* ------------------------------------------------------------- the wire -- */
 static int command(const uint8_t *cmds, uint32_t n)
@@ -89,31 +103,50 @@ int oled_flush(void)
     return 0;
 }
 
-/* oled_flush() with a ceiling on bus time: at most `max` dirty pages a call,
- * the search starting after the last page sent, so a page that stays dirty
- * waits at most OLED_PAGES / max calls.  The rest are left for the next call
- * - a full repaint becomes a wipe over several frames instead of one frame
- * that overruns its period. */
-int oled_flush_max(int max)
+/* oled_flush() with a ceiling on bus time, and only the columns that
+ * changed.  Each dirty page goes out as its window lo..hi - a 7 px sprite
+ * costs 8 data bytes, not 129 - and pages are sent, round-robin from where
+ * the last call stopped, until the next one would take the bytes on the bus
+ * (its 7-byte window command included) past `max_bytes`.  The
+ * first page always goes, so every call makes progress; the rest wait for
+ * the next call - a full repaint becomes a wipe over several frames instead
+ * of one frame that overruns its period. */
+int oled_flush_budget(uint32_t max_bytes)
 {
-    static int next;                         /* where the next search starts */
-    for (int i = 0; i < OLED_PAGES && max > 0; i++) {
-        int p = (next + i) % OLED_PAGES;
+    static int next;                         /* where the next call starts   */
+    const int first = next;                  /* fixed: `next` moves below    */
+    uint32_t spent = 0;
+    for (int i = 0; i < OLED_PAGES; i++) {
+        int p = (first + i) % OLED_PAGES;
         if (!(dirty & (1u << p))) { continue; }
-        const uint8_t win[6] = {0x21, 0, OLED_W - 1, 0x22, (uint8_t)p, (uint8_t)p};
+        uint32_t n = 1u + hi[p] - lo[p];
+        uint32_t cost = 7u + 1u + n;         /* window command, then 0x40 + data */
+        if (spent > 0u && spent + cost > max_bytes) { break; }
+        const uint8_t win[6] = {0x21, lo[p], hi[p], 0x22, (uint8_t)p, (uint8_t)p};
         int rc = command(win, sizeof win);
-        if (rc == 0) { rc = i2c_write_read(OLED_ADDR, fb[p], 1u + OLED_W, 0, 0); }
-        if (rc) { return rc; }
+        if (rc == 0) {
+            /* The 0x40 data prefix must sit right before column lo: borrow
+             * the byte there (column lo-1, or fb[p][0] itself) and put it
+             * back.  Only the display task draws and flushes. */
+            uint8_t *data = &fb[p][lo[p]], keep = *data;
+            *data = 0x40;
+            rc = i2c_write_read(OLED_ADDR, data, 1u + n, 0, 0);
+            *data = keep;
+        }
+        if (rc) { return rc; }               /* page stays dirty: next call retries */
         dirty &= (uint8_t)~(1u << p);
-        bytes_sent += 1u + OLED_W;
+        bytes_sent += 1u + n;
+        spent += cost;
         next = (p + 1) % OLED_PAGES;
-        max--;
     }
     flushes++;
     return 0;
 }
 
-void oled_invalidate(void) { dirty = 0xFF; }
+void oled_invalidate(void)
+{
+    for (int p = 0; p < OLED_PAGES; p++) { touch(p, 0, OLED_W - 1); }
+}
 
 int oled_contrast(uint8_t level)
 {
@@ -140,7 +173,7 @@ void oled_clear(void)
         for (int x = 1; x <= OLED_W; x++) {
             if (fb[p][x]) {
                 memset(&fb[p][1], 0, OLED_W);
-                dirty |= (uint8_t)(1u << p);
+                touch(p, 0, OLED_W - 1);
                 break;
             }
         }
@@ -156,7 +189,31 @@ void oled_pixel(int x, int y, int colour)
     if (colour == OLED_ON)       { *b |= m; }
     else if (colour == OLED_XOR) { *b ^= m; }
     else                         { *b &= (uint8_t)~m; }
-    if (*b != old) { dirty |= (uint8_t)(1u << (y >> 3)); }
+    if (*b != old) { touch(y >> 3, x, x); }
+}
+
+/* Up to 24 pixels of one column at once: bit 0 of `bits` is row y.  The
+ * shapes below are built on it, not on oled_pixel(): a byte written is up to
+ * 8 pixels for the cost of one, which matters in a slow simulator (a screen
+ * of text by oled_pixel() took ~25 ms in Wokwi).  The result is the same as
+ * setting the pixels one by one: clipped, and a page is dirty only where a
+ * byte really changed. */
+static void blit(int x, int y, uint32_t bits, int colour)
+{
+    if ((unsigned)x >= OLED_W || bits == 0u) { return; }
+    if (y < 0) {
+        if (y <= -24) { return; }
+        bits >>= -y;
+        y = 0;
+    }
+    uint32_t v = bits << (y & 7);
+    for (int page = y >> 3; v && page < OLED_PAGES; page++, v >>= 8) {
+        uint8_t m = (uint8_t)v, *b = &fb[page][1 + x], old = *b;
+        if (colour == OLED_ON)       { *b |= m; }
+        else if (colour == OLED_XOR) { *b ^= m; }
+        else                         { *b &= (uint8_t)~m; }
+        if (*b != old) { touch(page, x, x); }
+    }
 }
 
 int oled_get(int x, int y)
@@ -165,17 +222,9 @@ int oled_get(int x, int y)
     return (fb[y >> 3][1 + x] >> (y & 7)) & 1;
 }
 
-void oled_hline(int x, int y, int w, int colour)
-{
-    for (int i = 0; i < w; i++) { oled_pixel(x + i, y, colour); }
-}
+void oled_hline(int x, int y, int w, int colour) { oled_fill_rect(x, y, w, 1, colour); }
+void oled_vline(int x, int y, int h, int colour) { oled_fill_rect(x, y, 1, h, colour); }
 
-void oled_vline(int x, int y, int h, int colour)
-{
-    for (int i = 0; i < h; i++) { oled_pixel(x, y + i, colour); }
-}
-
-/* Bresenham: integer steps only, one pixel per step along the long axis. */
 void oled_line(int x0, int y0, int x1, int y1, int colour)
 {
     int dx = x1 > x0 ? x1 - x0 : x0 - x1, sx = x0 < x1 ? 1 : -1;
@@ -203,7 +252,12 @@ void oled_rect(int x, int y, int w, int h, int colour)
 
 void oled_fill_rect(int x, int y, int w, int h, int colour)
 {
-    for (int i = 0; i < h; i++) { oled_hline(x, y + i, w, colour); }
+    for (int c = 0; c < w; c++) {
+        for (int r = 0; r < h; r += 16) {          /* 16 rows a column write */
+            int n = h - r < 16 ? h - r : 16;
+            blit(x + c, y + r, (1u << n) - 1u, colour);
+        }
+    }
 }
 
 /* Midpoint circle: eight symmetric points per step. */
@@ -235,10 +289,10 @@ void oled_fill_circle(int cx, int cy, int r, int colour)
 void oled_sprite(int x, int y, int w, int h, const uint8_t *bits, int colour)
 {
     for (int col = 0; col < w; col++) {
-        for (int row = 0; row < h; row++) {
-            if (bits[(row >> 3) * w + col] & (1u << (row & 7))) {
-                oled_pixel(x + col, y + row, colour);
-            }
+        for (int k = 0; 8 * k < h; k++) {          /* one 8-row band a write */
+            uint32_t b = bits[k * w + col];
+            if (h - 8 * k < 8) { b &= (1u << (h - 8 * k)) - 1u; }
+            blit(x + col, y + 8 * k, b, colour);
         }
     }
 }
@@ -311,6 +365,23 @@ int oled_char(int x, int y, char c, int colour)
 int oled_text(int x, int y, const char *s, int colour)
 {
     while (*s) { x = oled_char(x, y, *s++, colour); }
+    return x;
+}
+
+/* Twice the size: each glyph doubled to 10 x 14 px in a 12 x 16 cell,
+ * written a whole column at a time like everything above. */
+int oled_text2x(int x, int y, const char *s, int colour)
+{
+    for (; *s; s++, x += 12) {
+        unsigned char c = (unsigned char)*s;
+        if (c < FONT_FIRST || c > FONT_LAST) { c = '?'; }
+        for (int col = 0; col < 10; col++) {
+            uint8_t g = font5x7[c - FONT_FIRST][col >> 1];
+            uint32_t d = 0;                      /* the column, rows doubled */
+            for (int r = 0; r < 7; r++) { if (g & (1u << r)) { d |= 3u << (2 * r); } }
+            blit(x + col, y, d, colour);
+        }
+    }
     return x;
 }
 

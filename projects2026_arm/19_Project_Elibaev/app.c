@@ -1,23 +1,24 @@
 /*
- * app.c - LUNAR LANDER, built on the lesson 19 template's steer.
+ * app.c - APPLE CATCH, built on the lesson 19 template's steer.
  *
- * Steer's ball becomes a lander: the same Q8 fixed-point physics, plus
- * gravity, a main engine (stick up), side jets (stick left/right) and a fuel
- * tank.  Touch the flat pad slowly enough and you score; anywhere else, or
- * too fast, you crash.  Every level brings new terrain and a narrower pad.
+ * Apples fall, one at a time, from the top of the screen.  Move the basket
+ * under each one before it lands.  Catch 10 and you win; miss 5 and the game
+ * is over.  Made so that anyone can win: the apple always drops where the
+ * basket can still reach it, it falls slowly, and after a miss the next one
+ * falls slower still.
  *
- *   stick up      main engine (there is no engine pushing down)
- *   stick l/r     side jets
- *   knob          gravity, 2..6 Q8 px/step^2 - the difficulty
- *   A             start / try again
- *   B             back to the title (best score kept)
- *   SEL           hand the stick to the autopilot, and back
+ *   A (held)      basket left        - the left button, blue
+ *   B (held)      basket right       - the right button, red
+ *   stick l/r     basket left / right, as fast as it is pushed
+ *   knob          turn it: the basket follows, left end to right end
+ *   A or B        start / play again
+ *   SEL           hand the basket to the robot, and back
  *
  * The shape is steer's, kept on purpose:
  *   state      one struct (app.h), printable and testable
  *   step       integer arithmetic on it, driven only by dt_ms and the pad
  *   draw       reads the state, writes pixels - and erases only what moved
- *   telemetry  one "LDR,..." line for the station
+ *   telemetry  one "CAT,..." line for the station
  *
  * Pure C: host/test_app.c compiles this exact file with the PC's gcc.
  */
@@ -26,11 +27,9 @@
 #include "oled.h"
 #include "app.h"
 
-#define HUD_H     9                    /* rows 0..8: the HUD line           */
-#define X_MIN     (3 << 8)             /* the lander is 7 px wide: x-3..x+3 */
-#define X_MAX     ((OLED_W - 4) << 8)
-#define Y_MIN     ((HUD_H + 5) << 8)   /* and 6 px tall: y-5..y, under HUD  */
-#define HOLD_Y    18                   /* autopilot's cruise height, px     */
+#define APPLE_MIN  4                   /* the apple is 7 px: centre 4..123  */
+#define APPLE_MAX  (OLED_W - 5)
+#define REACH_MAX  50                  /* furthest drop from the basket, px */
 
 static app_state_t s;
 static uint32_t    rng;                /* xorshift32 state - never 0        */
@@ -53,160 +52,136 @@ static int32_t iabs(int32_t v) { return v < 0 ? -v : v; }
 const app_state_t *app_state(void) { return &s; }
 
 /* ============================================================================
- *  Terrain and levels
+ *  Apples
  * ============================================================================ */
 
-/* Nine random heights 16 px apart, joined by straight lines, then one flat
- * pad cut into them.  The pad narrows by 2 px a level, from 24 down to 12;
- * the lander's feet span 7, so on the narrowest pad it has 5 px to spare. */
-static void new_terrain(void)
+/* A new apple over the field - but never further from the basket than half
+ * of what the basket can travel while the apple falls.  So a player who
+ * starts moving even halfway through the fall still gets there. */
+static void drop_apple(void)
 {
-    int w = 24 - 2 * ((int)s.level - 1);
-    if (w < 12) { w = 12; }
-    s.pad_w = (uint8_t)w;
-    s.pad_x = (uint8_t)(4u + rand32() % (uint32_t)(OLED_W - 8 - w + 1));
-    s.pad_y = (uint8_t)(44u + rand32() % 15u);                 /* rows 44..58 */
-
-    int32_t h[9];
-    for (int i = 0; i < 9; i++) { h[i] = 36 + (int32_t)(rand32() % 25u); } /* 36..60 */
-    for (int c = 0; c < OLED_W; c++) {
-        int i = c / 16, f = c % 16;
-        s.ground[c] = (uint8_t)(h[i] + (h[i + 1] - h[i]) * f / 16);
-    }
-    for (int c = s.pad_x; c < s.pad_x + s.pad_w; c++) { s.ground[c] = s.pad_y; }
-    s.terrain_id++;
+    int32_t steps = ((CATCH_Y - DROP_Y) << 8) / s.vy;          /* fall time */
+    int32_t reach = clamp(steps * BASKET_V / 256 / 2, 8, REACH_MAX);
+    int32_t bx = s.basket >> 8;
+    int32_t x = bx - reach + (int32_t)(rand32() % (uint32_t)(2 * reach + 1));
+    s.ax = clamp(x, APPLE_MIN, APPLE_MAX) << 8;
+    s.ay = DROP_Y << 8;
+    s.apple_on = 1;
+    s.apples++;
 }
 
 static void set_state(uint8_t st)
 {
     s.state = st;
     s.state_ms = 0;
-    s.thrust = 0;
+    s.note = 0;
 }
 
-/* A fresh level: new ground, a full tank, the lander at the top somewhere
- * random with a small sideways drift to correct. */
-static void new_level(void)
+static void start_game(const pad_t *pad)
 {
-    new_terrain();
-    s.x = (int32_t)(10u + rand32() % 108u) << 8;
-    s.y = Y_MIN;
-    s.vx = (int32_t)(rand32() % 129u) - 64;
-    s.vy = 0;
-    s.fuel = FUEL_MAX;
-    set_state(ST_FLY);
-}
-
-static void start_game(void)
-{
-    s.score = 0;
-    s.level = 1;
-    new_level();
+    s.caught = 0;
+    s.lives = LIVES;
+    s.vy = V_START;
+    s.basket = ((BASKET_MIN + BASKET_MAX) / 2) << 8;
+    s.apple_on = 0;
+    s.wait_ms = APPLE_GAP_MS;
+    s.stale = pad->down & (PAD_A | PAD_B);
+    s.games++;
+    set_state(ST_PLAY);
     app_sound(660, 60);
-}
-
-static void to_title(void)
-{
-    s.level = 1;
-    new_terrain();                     /* a backdrop for the title          */
-    s.x = (OLED_W / 2) << 8;
-    s.y = Y_MIN;
-    s.vx = s.vy = 0;
-    set_state(ST_TITLE);
 }
 
 void app_init(uint32_t seed)
 {
     rng = seed ? seed : 0x1234567u;
     memset(&s, 0, sizeof s);
-    s.g = 4;
-    to_title();
+    s.basket = ((BASKET_MIN + BASKET_MAX) / 2) << 8;
+    s.vy = V_START;
+    set_state(ST_TITLE);
 }
 
 /* ============================================================================
- *  The autopilot - a PD controller (lesson 17) that writes the stick
+ *  One step of play
  * ============================================================================ */
-static int16_t clamp100(int32_t v) { return (int16_t)clamp(v, -100, 100); }
 
-/* Sideways: push towards the pad's centre, minus a velocity term so it does
- * not overshoot.  Down: pick a wanted falling speed - hold HOLD_Y while not
- * over the pad, descend once over it, slower the nearer the ground - and
- * give the engine what hovering needs (g) plus a share of the error. */
-static void autopilot(pad_t *p)
+/* The robot (SEL): the stick that moves the basket exactly under the apple,
+ * as fast as a held button would. */
+static int32_t robot(void)
 {
-    int32_t tx = ((int32_t)s.pad_x * 2 + s.pad_w - 1) * 128;    /* centre, Q8 */
-    int32_t ex = tx - s.x;
-    /* The velocity gain is large on purpose: side jets give SIDE_MAX * stick
-     * / 100, so any stick under 25 rounds to no push at all. */
-    p->x = clamp100(ex / 16 - 4 * s.vx);
-
-    int32_t vdes;
-    if (iabs(ex) < (4 << 8)) {
-        int32_t h = (((int32_t)s.pad_y - 1) << 8) - s.y;       /* height, Q8 */
-        vdes = clamp(16 + h / 64, 16, 120);
-    } else {
-        vdes = clamp(((HOLD_Y << 8) - s.y) / 16, -128, 128);
-    }
-    p->y = clamp100(s.g * 100 / THRUST_MAX + (s.vy - vdes));
+    if (!s.apple_on) { return 0; }
+    return clamp((s.ax - s.basket) * 100 / BASKET_V, -100, 100);
 }
 
-/* ============================================================================
- *  One step of flight
- * ============================================================================ */
-static void touchdown(void)
+/* Which way the player wants the basket, -100..100: buttons first, then the
+ * stick.  The knob is different - it is a POSITION, not a push - so it
+ * steers only once it has been turned, and the moment anything else steers
+ * it lets go again. */
+static void move_basket(const pad_t *pad)
 {
-    int px = (int)(s.x >> 8);
-    int on_pad = px - 3 >= s.pad_x && px + 3 <= s.pad_x + s.pad_w - 1;
-    int soft   = s.vy <= LAND_VY && iabs(s.vx) <= LAND_VX;
+    /* The press that started the game does not also move the basket: a
+     * button counts once it has been let go and pressed again. */
+    s.stale &= pad->down;
+    uint8_t held = pad->down & (uint8_t)~s.stale;
+    int32_t push = 0;
+    if (held & PAD_A) { push -= 100; }
+    if (held & PAD_B) { push += 100; }
+    if (push == 0) { push = pad->x; }
+    if (s.autopilot) { push = robot(); }
 
-    if (on_pad && soft) {
-        s.y = ((int32_t)s.pad_y - 1) << 8;             /* feet on the pad   */
-        s.last_points = 100u * s.level + (uint32_t)s.fuel / 1000u;
-        s.score += s.last_points;
-        s.landings++;
-        app_sound(1320, 300);
-        set_state(ST_LANDED);
-    } else {
-        s.crashes++;
-        app_sound(110, 600);
-        set_state(ST_CRASHED);
+    if (push != 0) {
+        s.knob_on = 0;
+        s.knob_ref = pad->knob;
+    } else if (iabs(pad->knob - s.knob_ref) > KNOB_SLACK) {
+        s.knob_on = 1;
     }
-    s.vx = s.vy = 0;
-    if (s.score > s.best) { s.best = s.score; }
+
+    if (s.knob_on) {
+        int32_t want = (BASKET_MIN + (int32_t)pad->knob * (BASKET_MAX - BASKET_MIN) / 1000) << 8;
+        s.basket += clamp(want - s.basket, -BASKET_V, BASKET_V);
+    } else {
+        s.basket += push * BASKET_V / 100;
+    }
+    s.basket = clamp(s.basket, BASKET_MIN << 8, BASKET_MAX << 8);
 }
 
-static void fly(const pad_t *pad)
+static void fall(uint32_t dt_ms)
 {
-    pad_t p = *pad;
-    if (s.autopilot) { autopilot(&p); }
+    if (!s.apple_on) {
+        if (s.wait_ms > dt_ms) { s.wait_ms -= dt_ms; return; }
+        drop_apple();
+        return;
+    }
+    s.ay += s.vy;
+    if (s.ay < (CATCH_Y << 8)) { return; }
 
-    int32_t up   = p.y > 0 ? p.y : 0;                  /* no downward engine */
-    int32_t side = p.x;
-    if (s.fuel <= 0) { up = 0; side = 0; }
-    s.thrust = up;
-    s.fuel -= up * 2 + iabs(side);                     /* full main: 10 s   */
-    if (s.fuel < 0) { s.fuel = 0; }
+    /* The apple's bottom is at the rim: in the basket, or past it. */
+    s.apple_on = 0;
+    s.wait_ms = APPLE_GAP_MS;
+    if (iabs((s.ax - s.basket) >> 8) <= CATCH_R) {
+        s.caught++;
+        s.catches++;
+        s.vy += V_CATCH;
+        app_sound(1320, 60);
+        if (s.caught >= APPLES_TO_WIN) { s.wins++; set_state(ST_WIN); }
+    } else {
+        s.lives--;
+        s.misses++;
+        s.vy -= V_MISS;
+        if (s.vy < V_START) { s.vy = V_START; }
+        app_sound(196, 250);
+        if (s.lives == 0u) { set_state(ST_OVER); }
+    }
+}
 
-    s.vy += s.g - up * THRUST_MAX / 100;               /* Q8 per step       */
-    s.vx += side * SIDE_MAX / 100;
-    s.vx = clamp(s.vx, -V_MAX, V_MAX);
-    s.vy = clamp(s.vy, -V_MAX, V_MAX);
-    s.x += s.vx;
-    s.y += s.vy;
+/* The end screens play a short tune, one note every 160 ms. */
+static const uint16_t WIN_TUNE[]  = {523, 659, 784, 1047, 0};
+static const uint16_t OVER_TUNE[] = {392, 330, 262, 0};
 
-    /* The screen's sides and top are walls that stop you, not bounce you. */
-    if (s.x < X_MIN) { s.x = X_MIN; s.vx = 0; }
-    if (s.x > X_MAX) { s.x = X_MAX; s.vx = 0; }
-    if (s.y < Y_MIN) { s.y = Y_MIN; if (s.vy < 0) { s.vy = 0; } }
-
-    if (up > 0 && s.time_ms % 120u == 0u) { app_sound(60u + (uint32_t)up, 40); }
-    if (s.fuel > 0 && s.fuel < FUEL_MAX / 5 && s.time_ms % 1000u == 0u) { app_sound(2000, 30); }
-
-    /* Ground: the feet are the bottom row, x-3..x+3.  The terrain is one
-     * height per column, so if every foot is above it, all of the lander is. */
-    int px = (int)(s.x >> 8), py = (int)(s.y >> 8);
-    for (int c = px - 3; c <= px + 3; c++) {
-        if (py >= s.ground[c] - 1) { touchdown(); return; }
+static void tune(const uint16_t *notes)
+{
+    if (notes[s.note] != 0u && s.state_ms >= 160u * s.note) {
+        app_sound(notes[s.note], 140);
+        s.note++;
     }
 }
 
@@ -214,36 +189,31 @@ void app_step(uint32_t dt_ms, const pad_t *pad)
 {
     s.time_ms  += dt_ms;
     s.state_ms += dt_ms;
-    s.g = 2 + pad->knob * 4 / 1000;                    /* knob: 2..6        */
 
     if (pad->pressed & PAD_SEL) {
         s.autopilot ^= 1u;
         app_sound(s.autopilot ? 1760u : 880u, 40);
     }
-    if (pad->pressed & PAD_B) {
-        to_title();
-        app_sound(440, 80);
-        return;
-    }
+    uint8_t go = pad->pressed & (PAD_A | PAD_B);
 
     switch (s.state) {
     case ST_TITLE:
-        if ((pad->pressed & PAD_A) || s.autopilot) { start_game(); }
+        s.knob_ref = pad->knob;             /* where the knob is now = still */
+        if (go || s.autopilot) { start_game(pad); }
         break;
-    case ST_FLY:
-        fly(pad);
+    case ST_PLAY:
+        move_basket(pad);
+        fall(dt_ms);
         break;
-    case ST_LANDED:
-        if (s.state_ms >= LANDED_MS) {
-            if (s.level < 99u) { s.level++; }
-            new_level();
+    case ST_WIN:
+    case ST_OVER:
+        tune(s.state == ST_WIN ? WIN_TUNE : OVER_TUNE);
+        if (s.state_ms >= END_MS && (go || (s.autopilot && s.state_ms >= 2u * END_MS))) {
+            start_game(pad);
         }
         break;
-    case ST_CRASHED:
-        if ((pad->pressed & PAD_A) || (s.autopilot && s.state_ms >= LANDED_MS)) { start_game(); }
-        break;
     default:
-        to_title();
+        set_state(ST_TITLE);
         break;
     }
 }
@@ -253,56 +223,54 @@ void app_step(uint32_t dt_ms, const pad_t *pad)
  *
  *  Steer's display task cleared the whole screen and redrew it every frame,
  *  so every frame sent all 8 pages, 1088 bytes, even when nothing moved.  In
- *  Wokwi's ~100 kHz I2C that is ~106 ms - longer than the 50 ms frame.
+ *  Wokwi's I2C that is ~106 ms - longer than the 50 ms frame.
  *
- *  Here the screen is cleared only when the scene changes (a new level, a
- *  landing, a crash).  Otherwise draw erases the lander where it WAS, mends
- *  the ground under it, and draws it where it IS; the HUD is rewritten only
- *  when its text changes.  oled.c marks a page dirty only when one of its
- *  bytes really changed, so a frame now sends only the pages the lander and
- *  the HUD touch - and a still frame sends nothing.
+ *  Here the screen is cleared only when the scene changes (title, play, win,
+ *  game over).  Otherwise draw erases the apple and the basket where they
+ *  WERE and draws them where they ARE, and rewrites the HUD only when it
+ *  changes.  oled.c remembers which columns of which page really changed,
+ *  and the display task sends only those: a falling apple costs about 8 bytes
+ *  a page, not 129 - and a still frame sends nothing.
  *
  *  `drawn` remembers what is on the screen.  It is the display's memory, not
  *  game state: app_step() never reads it.
  * ============================================================================ */
+#define HUD_CHARS  14                  /* 84 px of text; hearts from x 89   */
+
 static struct {
-    uint8_t  valid, state, lander_on, hud_age;
-    uint32_t terrain_id;
-    int      x, y, flame;
-    char     hud[40];
+    uint8_t valid, state, apple_on, basket_on;
+    int8_t  lives;                     /* hearts drawn; -1 = none yet       */
+    int     ax, ay, bx;
+    char    hud[HUD_CHARS + 1];
 } drawn;
 
-static void draw_ground(int x0, int x1)
+/* 7 x 7, one byte per column, top row = bit 0: a round apple and its stem. */
+static const uint8_t APPLE[7] = {0x1C, 0x3E, 0x7E, 0x7D, 0x7E, 0x3E, 0x1C};
+/* 7 x 6 hearts: a life left, and a life lost. */
+static const uint8_t HEART[7] = {0x06, 0x0F, 0x1F, 0x3E, 0x1F, 0x0F, 0x06};
+static const uint8_t HOLLOW[7] = {0x06, 0x09, 0x11, 0x22, 0x11, 0x09, 0x06};
+
+static void draw_apple(int x, int y)
 {
-    if (x0 < 0) { x0 = 0; }
-    if (x1 > OLED_W - 1) { x1 = OLED_W - 1; }
-    for (int c = x0; c <= x1; c++) {
-        if (c > 0) { oled_line(c - 1, s.ground[c - 1], c, s.ground[c], OLED_ON); }
-        else       { oled_pixel(c, s.ground[c], OLED_ON); }
-        if (c >= s.pad_x && c < s.pad_x + s.pad_w) {
-            oled_pixel(c, s.ground[c] + 1, OLED_ON);   /* the pad: 2 px thick */
-        }
-    }
+    oled_sprite(x - 3, y - 3, 7, 7, APPLE, OLED_ON);
 }
 
-/* 7 x 6 px, (x, y) = the middle of the feet; the flame hangs 1..3 px under
- * the cabin, so the erase box is x-3..x+3, y-5..y+1. */
-static void draw_lander(int x, int y, int flame)
+/* 21 x 7: a rim, sloping sides, a bottom, a woven band and three slats. */
+static void draw_basket(int x)
 {
-    oled_fill_rect(x - 2, y - 5, 5, 3, OLED_ON);       /* cabin             */
-    oled_pixel(x, y - 4, OLED_OFF);                    /* its window        */
-    oled_line(x - 2, y - 2, x - 3, y, OLED_ON);        /* legs              */
-    oled_line(x + 2, y - 2, x + 3, y, OLED_ON);
-    if (flame) { oled_vline(x, y - 2, flame + 1, OLED_ON); }
+    oled_hline(x - 10, BASKET_Y, 21, OLED_ON);
+    oled_line(x - 10, BASKET_Y, x - 7, BASKET_Y + 6, OLED_ON);
+    oled_line(x + 10, BASKET_Y, x + 7, BASKET_Y + 6, OLED_ON);
+    oled_hline(x - 7, BASKET_Y + 6, 15, OLED_ON);
+    oled_hline(x - 8, BASKET_Y + 3, 17, OLED_ON);
+    for (int d = -4; d <= 4; d += 4) { oled_vline(x + d, BASKET_Y + 1, 5, OLED_ON); }
 }
 
-static void draw_debris(int x, int y)
+/* Text twice the size, for the words that matter: oled_text2x() writes
+ * whole column bytes, so a big word costs about as much as a small one. */
+static void big_text(int y, const char *t)
 {
-    oled_line(x - 4, y, x - 1, y - 3, OLED_ON);
-    oled_line(x + 1, y - 3, x + 4, y, OLED_ON);
-    oled_pixel(x, y - 6, OLED_ON);
-    oled_pixel(x - 3, y - 5, OLED_ON);
-    oled_pixel(x + 3, y - 7, OLED_ON);
+    oled_text2x((OLED_W - 12 * (int)strlen(t)) / 2, y, t, OLED_ON);
 }
 
 static void text_centred(int y, const char *t)
@@ -314,76 +282,97 @@ static void draw_scene(void)
 {
     char line[24];
     oled_clear();
-    draw_ground(0, OLED_W - 1);
     switch (s.state) {
     case ST_TITLE:
-        text_centred(13, "LUNAR LANDER");
-        text_centred(24, "A start  SEL auto");
+        big_text(12, "APPLE");
+        big_text(30, "CATCH");
+        text_centred(48, "catch 10 apples");
+        text_centred(56, "press A or B");
         break;
-    case ST_LANDED:
-        snprintf(line, sizeof line, "LANDED +%lu", (unsigned long)s.last_points);
-        text_centred(14, line);
+    case ST_WIN:
+        big_text(14, "YOU WIN!");
+        text_centred(36, "10 apples caught");
+        text_centred(52, "A or B: again");
         break;
-    case ST_CRASHED:
-        text_centred(14, "CRASHED");
-        text_centred(24, s.autopilot ? "auto retry" : "A: again");
-        draw_debris((int)(s.x >> 8), (int)(s.y >> 8));
+    case ST_OVER:
+        big_text(14, "GOOD TRY");
+        snprintf(line, sizeof line, "%u apples caught", (unsigned)s.caught);
+        text_centred(36, line);
+        text_centred(52, "A or B: again");
         break;
     default:
         break;
     }
 }
 
-static void hud_text(char *t, size_t n)
+/* The HUD: text on the left, the lives as hearts on the right.  Only the
+ * letters and hearts that changed are redrawn - erasing the whole line and
+ * writing it again would make all 128 columns of page 0 travel the bus for
+ * one changed digit. */
+static void draw_hud(void)
 {
-    const char *a = s.autopilot ? " A" : "";
+    char hud[HUD_CHARS + 1];
     if (s.state == ST_TITLE) {
-        snprintf(t, n, "BEST %lu%s", (unsigned long)s.best, a);
+        snprintf(hud, sizeof hud, "WINS %lu%s", (unsigned long)s.wins, s.autopilot ? " ROBOT" : "");
     } else {
-        /* fuel %, falling speed in px/s, level, score.  The short casts tell
-         * the compiler how wide each number can be: 33 bytes at most. */
-        snprintf(t, n, "F%d V%+d L%u %lu%s", (short)(s.fuel / 1000),
-                 (short)(s.vy * 50 / 256), (unsigned)s.level, (unsigned long)s.score, a);
+        snprintf(hud, sizeof hud, "%s %u/%u", s.autopilot ? "ROBOT" : "APPLES",
+                 (unsigned)s.caught, (unsigned)APPLES_TO_WIN);
     }
+    for (size_t i = strlen(hud); i < HUD_CHARS; i++) { hud[i] = ' '; }
+    hud[HUD_CHARS] = '\0';
+    for (int i = 0; i < HUD_CHARS; i++) {
+        if (hud[i] == drawn.hud[i]) { continue; }
+        oled_fill_rect(6 * i, 0, 6, 8, OLED_OFF);
+        oled_char(6 * i, 0, hud[i], OLED_ON);
+        drawn.hud[i] = hud[i];
+    }
+
+    int lives = s.state == ST_TITLE ? 0 : s.lives;
+    if (s.state == ST_TITLE || lives == drawn.lives) { return; }
+    for (int i = 0; i < LIVES; i++) {
+        if (drawn.lives >= 0 && (i < lives) == (i < drawn.lives)) { continue; }
+        int x = OLED_W - 8 * (LIVES - i) + 1;
+        oled_fill_rect(x, 1, 7, 6, OLED_OFF);
+        oled_sprite(x, 1, 7, 6, i < lives ? HEART : HOLLOW, OLED_ON);
+    }
+    drawn.lives = (int8_t)lives;
 }
 
 void app_draw(void)
 {
-    if (!drawn.valid || drawn.state != s.state || drawn.terrain_id != s.terrain_id) {
+    if (!drawn.valid || drawn.state != s.state) {
         draw_scene();                                  /* the one full repaint */
         drawn.valid = 1;
         drawn.state = s.state;
-        drawn.terrain_id = s.terrain_id;
-        drawn.lander_on = 0;
-        drawn.hud[0] = '\0';
+        drawn.apple_on = drawn.basket_on = 0;
+        drawn.lives = -1;
+        memset(drawn.hud, 0, sizeof drawn.hud);    /* every letter differs */
     }
 
-    int px = (int)(s.x >> 8), py = (int)(s.y >> 8);
-    int flame = s.state == ST_FLY && s.thrust > 0 ? 1 + s.thrust / 34 : 0;
-    int show = s.state == ST_FLY || s.state == ST_LANDED;
-    if (show && (!drawn.lander_on || px != drawn.x || py != drawn.y || flame != drawn.flame)) {
-        if (drawn.lander_on) {
-            oled_fill_rect(drawn.x - 3, drawn.y - 5, 7, 7, OLED_OFF);
-            draw_ground(drawn.x - 4, drawn.x + 4);
+    if (s.state == ST_PLAY) {
+        int ax = (int)(s.ax >> 8), ay = (int)(s.ay >> 8), bx = (int)(s.basket >> 8);
+        if (drawn.apple_on && (!s.apple_on || ax != drawn.ax || ay != drawn.ay)) {
+            oled_fill_rect(drawn.ax - 3, drawn.ay - 3, 7, 7, OLED_OFF);
+            drawn.apple_on = 0;
+            if (drawn.ay + 3 >= BASKET_Y) { drawn.basket_on = 0; }   /* it cut the rim */
         }
-        draw_lander(px, py, flame);
-        drawn.lander_on = 1;
-        drawn.x = px;  drawn.y = py;  drawn.flame = flame;
+        if (drawn.basket_on && bx != drawn.bx) {
+            oled_fill_rect(drawn.bx - 10, BASKET_Y, 21, 7, OLED_OFF);
+            drawn.basket_on = 0;
+        }
+        if (!drawn.basket_on) {
+            draw_basket(bx);
+            drawn.basket_on = 1;
+            drawn.bx = bx;
+            if (drawn.apple_on && drawn.ay + 3 >= BASKET_Y) { draw_apple(drawn.ax, drawn.ay); }
+        }
+        if (s.apple_on && !drawn.apple_on) {
+            draw_apple(ax, ay);
+            drawn.apple_on = 1;
+            drawn.ax = ax;  drawn.ay = ay;
+        }
     }
-
-    /* The HUD is one page: 136 bytes on the bus.  In flight its numbers change
-     * almost every frame, so it is rewritten at most every 4th frame (5 Hz) -
-     * still faster than anyone reads it.  Measured in Wokwi, where a byte
-     * costs ~0.1 ms of CPU: this is what keeps the health task fed. */
-    if (drawn.hud_age < 255u) { drawn.hud_age++; }
-    char hud[40];
-    hud_text(hud, sizeof hud);
-    if (strcmp(hud, drawn.hud) != 0 && (drawn.hud[0] == '\0' || drawn.hud_age >= 4u)) {
-        oled_fill_rect(0, 0, OLED_W, 8, OLED_OFF);
-        oled_text(0, 0, hud, OLED_ON);
-        strcpy(drawn.hud, hud);
-        drawn.hud_age = 0;
-    }
+    draw_hud();
 }
 
 /* Tests call this after their own oled_clear(), as steer's display task did:
@@ -392,9 +381,11 @@ void app_draw_reset(void) { drawn.valid = 0; }
 
 int app_telemetry(char *body, size_t n)
 {
-    /* LDR,<ms>,<x px>,<y px>,<vx Q8>,<vy Q8>,<fuel %>,<state>,<level>,<score>,<auto> */
-    return snprintf(body, n, "LDR,%lu,%ld,%ld,%ld,%ld,%ld,%u,%u,%lu,%u",
-                    (unsigned long)s.time_ms, (long)(s.x >> 8), (long)(s.y >> 8),
-                    (long)s.vx, (long)s.vy, (long)(s.fuel / 1000), (unsigned)s.state,
-                    (unsigned)s.level, (unsigned long)s.score, (unsigned)s.autopilot);
+    /* CAT,<ms>,<basket px>,<apple x>,<apple y>,<vy Q8>,<caught>,<lives>,<state>,<wins>,<auto>
+     * apple x and y are -1 while no apple is falling. */
+    return snprintf(body, n, "CAT,%lu,%ld,%ld,%ld,%ld,%u,%u,%u,%lu,%u",
+                    (unsigned long)s.time_ms, (long)(s.basket >> 8),
+                    (long)(s.apple_on ? s.ax >> 8 : -1), (long)(s.apple_on ? s.ay >> 8 : -1),
+                    (long)s.vy, (unsigned)s.caught, (unsigned)s.lives, (unsigned)s.state,
+                    (unsigned long)s.wins, (unsigned)s.autopilot);
 }
