@@ -1,12 +1,13 @@
 """
 l19_elibaev.py - APPLE CATCH (projects2026_arm/19_Project_Elibaev).
 
-    $CAT,<ms>,<basket px>,<apple x>,<apple y>,<vy Q8>,<caught>,<lives>,<state>,<wins>,<auto>   10 Hz
-         apple x and y are -1 while no apple is falling
+    $CAT,<ms>,<basket px>,<apple x>,<apple y>,<vy Q8>,<caught>,<lives>,<state>,<wins>,<auto>,<bomb>   10 Hz
+         apple x and y are -1 while nothing is falling; bomb = 1: it is a bomb
     $SYS  - unchanged from the template, so its half of the view is inherited.
 
-Left, the game, big enough to read across a room: apples caught out of 10,
-the lives as hearts, the field at the board's 128 x 64 pixels with the apple,
+Left, the game, big enough to read across a room: apples caught out of 15,
+the lives as hearts, the field at the board's 128 x 64 pixels with the apple
+(or bomb),
 its path and the basket, and the apple's falling speed - which rises with
 every catch and drops after a miss.
 Right, the system: the template's $SYS dashboard, as it was.
@@ -19,11 +20,13 @@ from . import l19_final as tpl
 from .base import COLOURS, DIM, FG, FONT, GRID, Strip
 
 STEP_HZ = tpl.STEP_HZ
-TO_WIN, LIVES = 10, 5                       # app.h: APPLES_TO_WIN, LIVES
+TO_WIN, LIVES = 15, 3                       # app.h: APPLES_TO_WIN, LIVES
 BASKET_Y, BASKET_HALF = 57, 10              # app.h: the rim row; the basket is 21 px
 STATES = {0: ("TITLE", DIM), 1: ("PLAYING", FG), 2: ("YOU WIN!", tpl.GOOD), 3: ("GOOD TRY", tpl.BAD)}
 APPLE = "#e0524a"
 BASKET = "#d9a441"
+BOMB = "#6b7280"
+FUSE = "#ff9f1c"
 
 
 class Apples(tpl.Final):
@@ -35,7 +38,7 @@ class Apples(tpl.Final):
 
     def __init__(self, canvas, station):
         super().__init__(canvas, station)
-        self.app = None              # [ms, basket, ax, ay, vy, caught, lives, state, wins, auto]
+        self.app = None              # [ms, basket, ax, ay, vy, caught, lives, state, wins, auto, bomb]
         self.fall = Strip(["apple px/s"], span=30, lo=0)
 
     def frame(self, name, f, t):
@@ -45,7 +48,7 @@ class Apples(tpl.Final):
             self._sys(f, t)
 
     def _cat(self, f, t):
-        v = tpl.ints(f, 10)
+        v = tpl.ints(f, 11)
         if v is None:
             self.bad += 1
             return
@@ -65,7 +68,7 @@ class Apples(tpl.Final):
             c.create_text(x0 + w / 2, y0 + h / 2, fill=DIM, font=tpl.FONT_HUGE,
                           text="waiting for $CAT ...  (quiet?  type loud)")
             return
-        ms, bx, ax, ay, vy, caught, lives, state, wins, auto = a
+        ms, bx, ax, ay, vy, caught, lives, state, wins, auto, bomb = a
         label, colour = STATES.get(state, ("?", tpl.BAD))
         c.create_text(x0, y0, anchor="nw", fill=FG, font=tpl.FONT_HUGE,
                       text=f"{caught} / {TO_WIN}   " + "♥" * lives + "♡" * (LIVES - lives))
@@ -92,7 +95,10 @@ class Apples(tpl.Final):
             pts += P(tx + 0.5, ty + 0.5)
         if len(pts) >= 4:
             c.create_line(*pts, fill=COLOURS[0], width=2, dash=(4, 3))
-        if ax >= 0:
+        if ax >= 0 and bomb:
+            c.create_oval(*P(ax - 3, ay - 3), *P(ax + 4, ay + 4), fill=BOMB, outline="")
+            c.create_line(*P(ax + 2, ay - 2), *P(ax + 3.5, ay - 4.5), fill=FUSE, width=3)
+        elif ax >= 0:
             c.create_oval(*P(ax - 3, ay - 3), *P(ax + 4, ay + 4), fill=APPLE, outline="")
             c.create_line(*P(ax + 0.5, ay - 3), *P(ax + 1.5, ay - 5), fill=tpl.GOOD, width=3)
         c.create_polygon(*P(bx - BASKET_HALF, BASKET_Y), *P(bx + BASKET_HALF + 1, BASKET_Y),

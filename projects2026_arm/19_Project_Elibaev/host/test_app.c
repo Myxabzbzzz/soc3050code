@@ -133,7 +133,22 @@ static uint32_t human(uint32_t seed, uint32_t react_ms, int knob, uint32_t games
             const app_state_t *s = app_state();
             if (s->apple_on && s->apples != seen_apple) { seen_apple = s->apples; seen_at = t; }
             p.down = 0;
-            if (s->apple_on && t - seen_at >= react_ms) {
+            if (s->apple_on && s->bomb && t - seen_at >= react_ms) {
+                /* a bomb: to the nearer clear side of it that the walls allow */
+                int32_t bx = s->basket >> 8, ax = s->ax >> 8;
+                int32_t right = ax + BOMB_R + 4, left = ax - BOMB_R - 4;
+                int32_t want = right > BASKET_MAX ? left : left < BASKET_MIN ? right
+                             : right - bx <= bx - left ? right : left;
+                int away = want > bx ? 1 : -1;
+                if (bx - ax > BOMB_R + 3 || ax - bx > BOMB_R + 3) { away = 0; }
+                if (knob) {
+                    if (away) {
+                        int32_t k = (((s->basket >> 8) + away * 30) - BASKET_MIN) * 1000 / (BASKET_MAX - BASKET_MIN);
+                        p.knob = (int16_t)(k < 0 ? 0 : k > 1000 ? 1000 : k);
+                    }
+                } else if (away < 0) { p.down = PAD_A; }
+                else if (away > 0)   { p.down = PAD_B; }
+            } else if (s->apple_on && t - seen_at >= react_ms) {
                 int32_t dx = (s->ax - s->basket) >> 8;
                 if (knob) {
                     int32_t k = ((s->ax >> 8) - BASKET_MIN) * 1000 / (BASKET_MAX - BASKET_MIN);
@@ -151,7 +166,7 @@ static uint32_t human(uint32_t seed, uint32_t react_ms, int knob, uint32_t games
             app_step(APP_PERIOD_MS, &q);
         }
     }
-    if (misses_out) { *misses_out = app_state()->misses; }
+    if (misses_out) { *misses_out = app_state()->misses + app_state()->bomb_hits; }
     return won;
 }
 
@@ -167,31 +182,39 @@ static void test_nobody_plays(void)
     uint32_t steps = 0;
     while (app_state()->state == ST_PLAY && steps < 100000u) { app_step(APP_PERIOD_MS, &p); steps++; }
     const app_state_t *s = app_state();
-    CHECK(s->state == ST_OVER && s->misses == LIVES, "GAME OVER after %lu ms: %lu missed, %lu fell into the still basket",
-          (unsigned long)(steps * APP_PERIOD_MS), (unsigned long)s->misses, (unsigned long)s->catches);
+    CHECK(s->state == ST_OVER && s->lives == 0u && s->misses + s->bomb_hits == LIVES,
+          "GAME OVER after %lu ms: %lu apples missed, %lu bombs hit, %lu apples fell into the still basket",
+          (unsigned long)(steps * APP_PERIOD_MS), (unsigned long)s->misses, (unsigned long)s->bomb_hits,
+          (unsigned long)s->catches);
     CHECK(s->vy == V_START, "speed after only misses: %ld Q8 (never below V_START = %d)", (long)s->vy, V_START);
 }
 
-/* One apple, put `dx` px from the basket's centre, one step above the rim. */
-static uint8_t drop_at(int32_t dx)
+/* One apple (or bomb), put `dx` px from the basket's centre, one step above
+ * the rim.  Returns apples caught, or for a bomb, lives lost. */
+static uint8_t drop_at(int32_t dx, uint8_t bomb)
 {
     app_init(2);
     press(PAD_A);
     W()->apple_on = 1;
+    W()->bomb = bomb;
+    uint8_t lives = app_state()->lives;
     W()->ax = W()->basket + (dx << 8);
     W()->ay = (CATCH_Y << 8) - 1;
     uint8_t before = app_state()->caught;
     pad_t p = pad_idle();
     app_step(APP_PERIOD_MS, &p);
+    if (bomb) { return (uint8_t)(lives - app_state()->lives); }
     return (uint8_t)(app_state()->caught - before);
 }
 
 static void test_catch_rule(void)
 {
-    printf("\n[2] the catch rule: exactly at its limit, and one pixel past it\n");
-    CHECK(drop_at(0) == 1u, "dead centre: caught");
-    CHECK(drop_at(CATCH_R) == 1u && drop_at(-CATCH_R) == 1u, "%d px either side (the limit): caught", CATCH_R);
-    CHECK(drop_at(CATCH_R + 1) == 0u && drop_at(-CATCH_R - 1) == 0u, "%d px either side: missed", CATCH_R + 1);
+    printf("\n[2] the catch and bomb rules: exactly at their limits, and one pixel past\n");
+    CHECK(drop_at(0, 0) == 1u, "dead centre: caught");
+    CHECK(drop_at(CATCH_R, 0) == 1u && drop_at(-CATCH_R, 0) == 1u, "%d px either side (the limit): caught", CATCH_R);
+    CHECK(drop_at(CATCH_R + 1, 0) == 0u && drop_at(-CATCH_R - 1, 0) == 0u, "%d px either side: missed", CATCH_R + 1);
+    CHECK(drop_at(BOMB_R, 1) == 1u && drop_at(-BOMB_R, 1) == 1u, "a bomb %d px either side (the limit): one life lost", BOMB_R);
+    CHECK(drop_at(BOMB_R + 1, 1) == 0u && drop_at(-BOMB_R - 1, 1) == 0u, "a bomb %d px either side: dodged, no life lost", BOMB_R + 1);
 }
 
 static void test_controls(void)
@@ -250,38 +273,40 @@ static void test_controls(void)
 
 static void test_robot(void)
 {
-    printf("\n[4] the robot: is every apple reachable?  100 games, not one miss allowed\n");
+    printf("\n[4] the robot: is every apple reachable and every bomb avoidable?  100 games, no life lost\n");
     app_init(4);
     pad_t p = pad_idle();
     p.pressed = PAD_SEL;
     app_step(APP_PERIOD_MS, &p);
     p.pressed = 0;
     uint32_t t = 0, longest = 0;
-    while (app_state()->wins < 100u && app_state()->misses == 0u && t < 3600000u) {
+    while (app_state()->wins < 100u && app_state()->misses + app_state()->bomb_hits == 0u && t < 7200000u) {
         app_step(APP_PERIOD_MS, &p);
         t += APP_PERIOD_MS;
         if (app_state()->state == ST_PLAY && app_state()->state_ms > longest) { longest = app_state()->state_ms; }
     }
-    CHECK(app_state()->wins == 100u && app_state()->misses == 0u,
-          "%lu games won, %lu apples caught, %lu missed", (unsigned long)app_state()->wins,
-          (unsigned long)app_state()->catches, (unsigned long)app_state()->misses);
-    CHECK(longest <= 40000u, "a game lasts %lu ms (limit 40 s)", (unsigned long)longest);
+    CHECK(app_state()->wins == 100u && app_state()->misses == 0u && app_state()->bomb_hits == 0u,
+          "%lu games won, %lu apples caught, %lu missed; %lu bombs dropped, %lu hit", (unsigned long)app_state()->wins,
+          (unsigned long)app_state()->catches, (unsigned long)app_state()->misses,
+          (unsigned long)app_state()->bombs, (unsigned long)app_state()->bomb_hits);
+    CHECK(longest <= 60000u, "a game lasts %lu ms (limit 60 s)", (unsigned long)longest);
 }
 
 static void test_slow_human(void)
 {
-    printf("\n[5] a slow human: sees each apple late, then holds a button - 100 games each\n");
+    printf("\n[5] a slow human: sees each drop late, then holds a button (towards an apple,\n"
+           "    away from a bomb) - 100 games each\n");
     const uint32_t reacts[4] = {500, 1000, 1200, 1500};
     uint32_t won_at_1000 = 0, misses;
     for (int i = 0; i < 4; i++) {
         uint32_t won = human(50u + (uint32_t)i, reacts[i], 0, 100, &misses);
-        printf("        reacts after %4lu ms: won %3lu of 100, missed %lu apples\n",
+        printf("        reacts after %4lu ms: won %3lu of 100, lost %lu lives\n",
                (unsigned long)reacts[i], (unsigned long)won, (unsigned long)misses);
         if (reacts[i] == 1000u) { won_at_1000 = won; }
     }
     CHECK(won_at_1000 >= 95u, "a 1 s reaction wins %lu of 100 (limit >= 95)", (unsigned long)won_at_1000);
     uint32_t won = human(60u, 1000, 1, 100, &misses);
-    CHECK(won >= 95u, "the same, steering with the knob: won %lu of 100, missed %lu",
+    CHECK(won >= 95u, "the same, steering with the knob: won %lu of 100, lost %lu lives",
           (unsigned long)won, (unsigned long)misses);
 }
 
@@ -327,7 +352,7 @@ static void snapshot(int32_t *v)
 {
     const app_state_t *s = app_state();
     v[0] = s->state;  v[1] = s->apple_on;  v[2] = s->ax >> 8;  v[3] = s->ay >> 8;
-    v[4] = s->basket >> 8;  v[5] = s->caught;  v[6] = s->lives;  v[7] = s->autopilot;
+    v[4] = s->basket >> 8;  v[5] = s->caught;  v[6] = s->lives;  v[7] = s->autopilot;  v[8] = s->bomb;
 }
 
 static void test_frame_cost(void)
@@ -345,7 +370,7 @@ static void test_frame_cost(void)
     uint32_t frames = 0, playing = 0, play_bytes = 0, worst = 0, scenes = 0, still = 0, still_bytes = 0;
     uint32_t wipe = 0, wipe_max = 0;
     int behind = 0;
-    int32_t was[8] = {-1}, now[8];
+    int32_t was[9] = {-1}, now[9];
     pad_t p = pad_idle();
     for (uint32_t t = 10; t <= 60000u; t += 10) {
         if (t == 2000u) { p.pressed = PAD_SEL; }
@@ -434,6 +459,15 @@ static void test_draw(void)
     W()->basket += 4 << 8;                             /* basket moves under it */
     app_draw();
     CHECK(oled_get(bx, CATCH_Y + 2) == 1, "apple just above the rim, basket moves: apple still whole");
+
+    /* the same spot, now a bomb: hollow (centre dark), a dot below it */
+    W()->ay = 30 << 8;
+    W()->ax = 40 << 8;
+    W()->bomb = 1;
+    app_draw();
+    CHECK(oled_get(40, 30) == 0 && oled_get(40, 31) == 1 && oled_get(38, 30) == 1,
+          "a bomb at (40,30): hollow ring, a dot in it - not the solid apple");
+    W()->bomb = 0;
 
     /* oled_text2x() against the small font, pixel by pixel, at a row that
      * is not a page boundary: every lit pixel must become a lit 2 x 2. */

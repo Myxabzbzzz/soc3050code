@@ -41,9 +41,11 @@ Repository: <code>github.com/Myxabzbzzz/soc3050code</code>, folder <code>project
 
 <h2>1. Summary</h2>
 <p>Apples fall from the top of the screen, one at a time; the player moves a basket under each one.
-Catch 10 and you win, miss 5 and the game is over. The goal was a game that anyone can understand in one
+About one drop in four is a bomb, which the basket must avoid. Catch 15 apples and you win; there are three
+lives, and a missed apple or a caught bomb costs one. The goal was a game that anyone can understand in one
 sentence and win on the first try: the left button moves left and the right button moves right; every apple
-drops where the basket can still reach it; it falls slowly, and after a miss the next one falls slower still.
+drops where the basket can still reach it; a bomb hits only near the basket's centre; everything falls slowly,
+and after a lost life the next drop falls slower still.
 The stick and the knob also steer, and SEL hands the basket to a robot, the template's PD bot made part of the game.</p>
 <p>The second half of the work is engineering on the template and its OLED library. The template redrew all
 1088 bytes of the OLED every frame, which in Wokwi took longer than the frame and left the CPU 0 % idle,
@@ -52,36 +54,36 @@ frame, and draws whole bytes instead of single pixels. In Wokwi the display now 
 
 <div class="shots">
   <figure><img src="img/shot_title.png" alt="Title screen"><figcaption>Title</figcaption></figure>
-  <figure><img src="img/shot_play.png" alt="Playing"><figcaption>Robot playing, 3 s</figcaption></figure>
-  <figure><img src="img/shot_win.png" alt="You win"><figcaption>Win, 27 s</figcaption></figure>
-  <figure><img src="img/shot_over.png" alt="Game over"><figcaption>Nobody playing, 36 s</figcaption></figure>
+  <figure><img src="img/shot_play.png" alt="Playing"><figcaption>A bomb; the robot dodges it</figcaption></figure>
+  <figure><img src="img/shot_win.png" alt="You win"><figcaption>Win, 51 s</figcaption></figure>
+  <figure><img src="img/shot_over.png" alt="Game over"><figcaption>Barely playing, 42 s</figcaption></figure>
 </div>
 <p class="note">All four are OLED screenshots taken by <code>wokwi-cli</code> from the running firmware.</p>
 
 <div class="headline">
-  <div><b>32 B</b><span>I²C bytes per playing frame (template 1088)</span></div>
+  <div><b>31 B</b><span>I²C bytes per playing frame (template 1088)</span></div>
   <div><b>88 %</b><span>idle CPU while playing, Wokwi (template 0 %)</span></div>
-  <div><b>0 / 1246</b><span>display deadlines missed in Wokwi</span></div>
-  <div><b>32/32</b><span>host checks pass; 0 build warnings</span></div>
+  <div><b>0 / 1283</b><span>display deadlines missed in Wokwi</span></div>
+  <div><b>35/35</b><span>host checks pass; 0 build warnings</span></div>
 </div>
 
 <h2>2. Requirements and results</h2>
 <table>
 <tr><th>#</th><th>Requirement</th><th>Limit</th><th>Measured</th><th>Method</th><th>Pass</th></tr>
-<tr><td>R1</td><td>I²C bytes per playing frame, mean</td><td>≤ 100 B</td><td><b>32 B</b></td><td>host test [8]</td><td class="ok">yes</td></tr>
+<tr><td>R1</td><td>I²C bytes per playing frame, mean</td><td>≤ 100 B</td><td><b>31 B</b></td><td>host test [8]</td><td class="ok">yes</td></tr>
 <tr><td>R2</td><td>I²C bytes, worst frame (new scenes included)</td><td>≤ 272 B</td><td><b>272 B</b></td><td>host test [8]</td><td class="ok">yes</td></tr>
-<tr><td>R3</td><td>Bytes sent for a frame where nothing moved</td><td>0</td><td><b>0</b> in 388 frames</td><td>host test [8]</td><td class="ok">yes</td></tr>
-<tr><td>R4</td><td>Every apple reachable: the robot plays 100 games</td><td>0 misses</td><td><b>1000 caught, 0 missed</b>; Wokwi 21 caught, 0 missed</td><td>host test [4]; Wokwi log</td><td class="ok">yes</td></tr>
-<tr><td>R5</td><td>A slow player, who sees each apple 1 s late, wins</td><td>≥ 95/100</td><td><b>100/100</b>, with buttons and with the knob</td><td>host test [5]</td><td class="ok">yes</td></tr>
+<tr><td>R3</td><td>Bytes sent for a frame where nothing moved</td><td>0</td><td><b>0</b> in 361 frames</td><td>host test [8]</td><td class="ok">yes</td></tr>
+<tr><td>R4</td><td>Every apple reachable and every bomb avoidable: the robot plays 100 games</td><td>0 lives lost</td><td><b>1500 caught, 0 missed; 342 bombs, 0 hit</b>; Wokwi: 15 caught, 6 bombs dodged</td><td>host test [4]; Wokwi log</td><td class="ok">yes</td></tr>
+<tr><td>R5</td><td>A slow player, who sees each drop 1 s late, wins</td><td>≥ 95/100</td><td><b>100/100</b>, no life lost, with buttons and with the knob</td><td>host test [5]</td><td class="ok">yes</td></tr>
 <tr><td>R6</td><td>1 h of random input: state out of range</td><td>0</td><td><b>0</b> of 180 000 steps</td><td>host test [6] (fuzz)</td><td class="ok">yes</td></tr>
-<tr><td>R7</td><td>Display deadlines missed (<code>over</code>)</td><td>0</td><td><b>0 / 1246</b> in Wokwi</td><td><code>stats</code> after 62 s</td><td class="ok">yes</td></tr>
+<tr><td>R7</td><td>Display deadlines missed (<code>over</code>)</td><td>0</td><td><b>0 / 1283</b> in 64 s; <b>0 / 5142</b> in 257 s</td><td><code>stats</code> in Wokwi</td><td class="ok">yes</td></tr>
 <tr><td>R8</td><td>Every stack after 60 s of play</td><td>≤ 75 %</td><td><b>max 63 %</b> (display)</td><td><code>stats</code></td><td class="ok">yes</td></tr>
-<tr><td>R9</td><td>Watchdog fed during play</td><td>0 starved checks</td><td><b>257 feeds, 0 starved</b></td><td><code>health</code></td><td class="ok">yes</td></tr>
+<tr><td>R9</td><td>Watchdog fed during play</td><td>0 starved checks</td><td><b>264 feeds in 64 s, 1034 in 257 s; 0 starved</b></td><td><code>health</code></td><td class="ok">yes</td></tr>
 <tr><td>R10</td><td>A new scene fully on the screen</td><td>≤ 300 ms</td><td><b>250 ms</b> (5 frames)</td><td>host test [8]</td><td class="ok">yes</td></tr>
 </table>
-<p class="note">R5 beyond its limit: at a 1.2 s reaction the player misses 25 apples over 100 games and at 1.5 s 135,
-yet still wins all 100, because each miss slows the next apple. R7 has a thin margin in Wokwi: the worst frame took
-47.4 ms of the 50 ms period (§4).</p>
+<p class="note">R5 beyond its limit: at a 1.2 s reaction the player loses 30 lives over 100 games and still wins all 100;
+at 1.5 s they lose 179 and win 85, because each lost life slows the next drop. R7 has a thin margin in Wokwi: the worst
+frame took 46.1 ms of the 50 ms period (§4).</p>
 
 <h2>3. Architecture</h2>
 <p>The platform is the template's: its own preemptive RTOS, six tasks, a hardware watchdog fed only when
@@ -153,7 +155,7 @@ telem and display all beat within its 250 ms window. Dashed boxes: hardware. Arr
 <table>
 <tr><th>Task</th><th class="n">Period</th><th class="n">Prio</th><th>Work</th><th>Beats</th><th>Why this priority</th></tr>
 <tr><td>input</td><td class="n">10 ms</td><td class="n">5</td><td>read buttons, stick, knob; sticky edges; play sounds</td><td>yes</td><td>shortest period and smallest job (0.23 ms): rate-monotonic first; a missed press is lost</td></tr>
-<tr><td>app</td><td class="n">20 ms</td><td class="n">4</td><td><code>app_step()</code>: basket, apple, rules, robot</td><td>yes</td><td>the game uses a fixed dt; running late changes the game, so it outranks output tasks</td></tr>
+<tr><td>app</td><td class="n">20 ms</td><td class="n">4</td><td><code>app_step()</code>: basket, apple or bomb, rules, robot</td><td>yes</td><td>the game uses a fixed dt; running late changes the game, so it outranks output tasks</td></tr>
 <tr><td>telem</td><td class="n">100 ms</td><td class="n">3</td><td><code>$CAT</code> every 100 ms, <code>$SYS</code> every 1 s</td><td>yes</td><td>short (3 ms), above display so a long I²C frame cannot delay the station's data</td></tr>
 <tr><td>display</td><td class="n">50 ms</td><td class="n">2</td><td><code>app_draw()</code> into RAM, then ≤ 272 changed bytes on I²C</td><td>yes</td><td>the longest job (≤ 47 ms in Wokwi); lower than everything periodic so it only uses spare time</td></tr>
 <tr><td>health</td><td class="n">250 ms</td><td class="n">1</td><td>feed IWDG if all beat; LD4 blinks</td><td>–</td><td>lowest on purpose: if anything starves the system, health starves too and the dog bites</td></tr>
@@ -165,7 +167,7 @@ telem and display all beat within its 250 ms window. Dashed boxes: hardware. Arr
 <tr><th>Data</th><th>Writer(s)</th><th>Reader(s)</th><th>Protection</th></tr>
 <tr><td>controls (<code>pad_t</code>)</td><td>input</td><td>app</td><td>2-line critical section; edges accumulated (sticky) until read, never overwritten</td></tr>
 <tr><td>sound request</td><td>app (<code>app_sound</code>)</td><td>input (owns TIM3)</td><td>one-slot mailbox</td></tr>
-<tr><td>game state <code>s</code> (app.c, 60 B)</td><td>app</td><td>display, telem</td><td><code>app_lock</code> mutex around <code>app_step</code>, <code>app_draw</code>, <code>app_telemetry</code></td></tr>
+<tr><td>game state <code>s</code> (app.c, 68 B)</td><td>app</td><td>display, telem</td><td><code>app_lock</code> mutex around <code>app_step</code>, <code>app_draw</code>, <code>app_telemetry</code></td></tr>
 <tr><td><code>drawn</code> (what is on the OLED, 36 B)</td><td>display</td><td>display</td><td>one task only; <code>app_step</code> never reads it</td></tr>
 <tr><td>framebuffer, dirty pages and column windows (oled.c)</td><td>display (draw, flush)</td><td>display (flush, the station mirror)</td><td>one task only; I2C1 under <code>bus_lock</code> (shell's <code>scan</code> uses the bus, never the framebuffer)</td></tr>
 <tr><td>UART TX</td><td>all printers</td><td>—</td><td><code>print_lock</code>, whole lines only</td></tr>
@@ -180,13 +182,16 @@ TIM14 → the profiler; IWDG → health; USART2 RX → shell.</p>
 <code>push·BASKET_V/100</code> (256 Q8 = 1 px a step = 50 px/s at a held button), where <code>push</code> comes from A/B
 (±100), else the stick; the knob is a <i>position</i>, so it steers only after it has been turned more than 30 of 1000,
 and lets go as soon as anything else steers. The apple falls by <code>vy</code> a step, from 80 Q8 (15.6 px/s, 3 s to the
-basket); a catch adds 6, a miss subtracts 16, never below 80. When the apple's centre reaches row 54 it is caught if
-it is within 13 px of the basket's centre (test [2] checks 13 and 14). The next apple drops 500 ms later at a random
+basket); a catch adds 4, a lost life subtracts 16, never below 80. When the apple's centre reaches row 54 it is caught if
+it is within 13 px of the basket's centre (test [2] checks 13 and 14). The next drop comes 500 ms later at a random
 column no further from the basket than half the distance the basket can travel during the fall:
 <code>reach = fall_steps · BASKET_V / 256 / 2</code>. That is the rule that makes every apple reachable (R4) and
-leaves half the fall to react (R5). xorshift32 random numbers and time only from <code>dt_ms</code> make the game
-deterministic (test [7]). The robot (SEL) is a proportional law, <code>push = (apple − basket)·100/BASKET_V</code>,
-clamped to ±100.</p>
+leaves half the fall to react (R5). One drop in four (<code>rand % 4 == 0</code>) is a bomb, never the first of a game and
+never two in a row; it costs a life only if it lands within 10 px of the basket's centre (test [2]: 10 hits, 11 is dodged),
+so dodging needs 11 px of travel at most from directly underneath. xorshift32 random numbers and time only from
+<code>dt_ms</code> make the game deterministic (test [7]). The robot (SEL) is a proportional law,
+<code>push = (apple − basket)·100/BASKET_V</code>, clamped to ±100; for a bomb it drives to the nearer side of it where
+the basket is clear and the walls allow, the same side every step so it never dithers.</p>
 
 <h3>Drawing: only the columns that changed, at most 272 bytes</h3>
 <p><code>app_draw()</code> repaints everything only when the scene changes (title, play, win, game over).
@@ -210,24 +215,24 @@ grow by 184–244 B of flash, and the host tests of 12, 14, 15, 16, 17, 18 and 1
 <p>Model: in Wokwi one I²C byte costs ~0.11 ms of CPU (measured: a 258-byte flush took 29–32 ms in a temporary timing
 print; the template's 1088-byte repaint ≈ 106 ms). On silicon I2C1 runs at 400 kHz (<code>_lib/i2c.c</code>,
 <code>I2C_TIMING</code>): 9 clocks = 22.5 µs a byte. A playing frame is ~16 data bytes plus a 7-byte window
-command per page touched (Wokwi: 20 382 data bytes in 1247 flushes). Measured values are Wokwi <code>stats</code> after 62 s of
+command per page touched (Wokwi: 17 608 data bytes in 1284 flushes). Measured values are Wokwi <code>stats</code> after 64 s of
 the robot playing (Appendix A).</p>
 <table>
 <tr><th>Task</th><th class="n">Estimate (Wokwi)</th><th class="n">Measured avg / max</th><th class="n">Ratio</th><th class="n">Estimate (silicon)</th><th>Note</th></tr>
 <tr><td>input</td><td class="n">0.2 ms</td><td class="n">0.23 / 0.26 ms</td><td class="n">1.2×</td><td class="n">0.2 ms</td><td>ADC + pins</td></tr>
-<tr><td>app</td><td class="n">0.2 ms</td><td class="n">0.16 / 5.0 ms</td><td class="n">0.8× / <b>25×</b></td><td class="n">0.1 ms</td><td>max: waits for <code>app_lock</code>, below</td></tr>
-<tr><td>telem</td><td class="n">1 ms</td><td class="n">3.1 / 5.6 ms</td><td class="n"><b>3.1×</b></td><td class="n">1 ms</td><td>waits for UART ring room, below</td></tr>
-<tr><td>display, mean frame</td><td class="n">~30 B → 3.3 ms + 0.5 ms draw ≈ 4 ms</td><td class="n">4.6 ms</td><td class="n">1.2×</td><td class="n">0.7 ms</td><td>16 data B/frame + windows</td></tr>
-<tr><td>display, worst frame</td><td class="n">272 B → 30 ms + draw + 7 ms pre-empted ≈ 40 ms</td><td class="n">47.4 ms</td><td class="n">1.2×</td><td class="n">6.1 + 2 ≈ 8 ms</td><td>a scene change; 0 over 50 ms</td></tr>
-<tr><td>CPU idle (<code>stats</code>)</td><td class="n">~88 %</td><td class="n">87.9 %</td><td class="n">1.0×</td><td class="n">~97 %</td><td>91 % with no robot</td></tr>
+<tr><td>app</td><td class="n">0.2 ms</td><td class="n">0.16 / 6.4 ms</td><td class="n">0.8× / <b>32×</b></td><td class="n">0.1 ms</td><td>max: waits for <code>app_lock</code>, below</td></tr>
+<tr><td>telem</td><td class="n">1 ms</td><td class="n">3.3 / 5.7 ms</td><td class="n"><b>3.3×</b></td><td class="n">1 ms</td><td>waits for UART ring room, below</td></tr>
+<tr><td>display, mean frame</td><td class="n">~30 B → 3.3 ms + 0.5 ms draw ≈ 4 ms</td><td class="n">4.2 ms</td><td class="n">1.0×</td><td class="n">0.7 ms</td><td>14 data B/frame + windows</td></tr>
+<tr><td>display, worst frame</td><td class="n">272 B → 30 ms + draw + 7 ms pre-empted ≈ 40 ms</td><td class="n">46.1 ms</td><td class="n">1.2×</td><td class="n">6.1 + 2 ≈ 8 ms</td><td>a scene change; 0 over 50 ms</td></tr>
+<tr><td>CPU idle (<code>stats</code>)</td><td class="n">~88 %</td><td class="n">88.7 %</td><td class="n">1.0×</td><td class="n">~97 %</td><td>92.5 % with a human, barely playing</td></tr>
 </table>
-<p><b>Frame rate:</b> display ran 1246 times in 62.3 s = <b>20.0 frames/s</b>, as designed. <b>Bytes per frame:</b> 16 data
-bytes mean in Wokwi; 32 bus bytes mean while something moves, 272 worst (host test [8], same code).</p>
-<p><b>Differences over 2×.</b> <i>app max 5.0 ms (25×):</i> the app task blocks on <code>app_lock</code> while the display task
+<p><b>Frame rate:</b> display ran 1283 times in 64.2 s = <b>20.0 frames/s</b>, as designed. <b>Bytes per frame:</b> 14 data
+bytes mean in Wokwi; 31 bus bytes mean while something moves, 272 worst (host test [8], same code).</p>
+<p><b>Differences over 2×.</b> <i>app max 6.4 ms (32×):</i> the app task blocks on <code>app_lock</code> while the display task
 draws a whole new scene. Before byte-wide drawing this was traced directly: a scene took 23–36 ms to draw in Wokwi, the
-app's worst response was 41.9 ms and it missed 3 deadlines; with byte-wide drawing it fell to 5.0 ms and 0. It is the
-same effect, now smaller. <i>telem 3.1×:</i> telem formats two frames (~90 B) into a ring that drains at 115 200 baud
-(~8 ms); <code>stats</code> counted 1703 <code>uart tx waits</code>, so its response includes waiting for room, during which lower
+app's worst response was 41.9 ms and it missed 3 deadlines; with byte-wide drawing it fell to 5–6 ms and 0. It is the
+same effect, now smaller. <i>telem 3.3×:</i> telem formats two frames (~90 B) into a ring that drains at 115 200 baud
+(~8 ms); <code>stats</code> counted 1700 <code>uart tx waits</code>, so its response includes waiting for room, during which lower
 tasks run. The template for comparison: 1088 B every frame, idle 0 %, the shell never answered.</p>
 <p><b>Input-to-output latency</b> (button → basket moves on the screen), worst case as a sum: input sees the pin
 ≤ 10 ms, app uses it ≤ 20 ms later, display draws ≤ 50 ms later, plus the transfer (~3 ms in Wokwi for a basket move,
@@ -235,17 +240,17 @@ tasks run. The template for comparison: 1088 B every frame, idle 0 %, the shell 
 1 px a step, so this is not visible to a player.</p>
 
 <h2>5. Memory budget</h2>
-<p>Build (Arm GNU Toolchain 15.3, <code>-Os</code>, 0 warnings): <b>FLASH 20 284 B of 32 768 (61.9 %)</b>,
-<b>RAM 10 680 B of 12 288 (86.9 %)</b>: <code>.data</code> 208 + <code>.bss</code> 8936 + heap/MSP 1536. Headroom
-<b>1608 B</b> (≥ 1 KB required). The game adds little: <code>app_state_t</code> is 60 B, <code>drawn</code> 36 B, the column
+<p>Build (Arm GNU Toolchain 15.3, <code>-Os</code>, 0 warnings): <b>FLASH 20 516 B of 32 768 (62.6 %)</b>,
+<b>RAM 10 688 B of 12 288 (87.0 %)</b>: <code>.data</code> 208 + <code>.bss</code> 8944 + heap/MSP 1536. Headroom
+<b>1600 B</b> (≥ 1 KB required). The game adds little: <code>app_state_t</code> is 68 B, <code>drawn</code> 36 B, the column
 windows 16 B. The 1 KB framebuffer and 6.3 KB of task stacks dominate.</p>
 <table>
 <tr><th>Stack</th><th class="n">Size (words / B)</th><th class="n">High-water (words)</th><th class="n">Used</th><th>Reason for the size</th></tr>
 <tr><td>input</td><td class="n">160 / 640</td><td class="n">32</td><td class="n">20 %</td><td>no printf</td></tr>
 <tr><td>app</td><td class="n">256 / 1024</td><td class="n">32</td><td class="n">13 %</td><td>room for the game to grow</td></tr>
-<tr><td>telem</td><td class="n">288 / 1152</td><td class="n">170</td><td class="n">59 %</td><td><code>snprintf</code> (~650 B)</td></tr>
+<tr><td>telem</td><td class="n">288 / 1152</td><td class="n">174</td><td class="n">60 %</td><td><code>snprintf</code> (~650 B)</td></tr>
 <tr><td>display</td><td class="n">224 / 896</td><td class="n">140</td><td class="n"><b>63 %</b></td><td><code>snprintf</code> for the HUD and end screens</td></tr>
-<tr><td>health</td><td class="n">256 / 1024</td><td class="n">48</td><td class="n">19 %</td><td>prints the reset message</td></tr>
+<tr><td>health</td><td class="n">256 / 1024</td><td class="n">46</td><td class="n">18 %</td><td>prints the reset message</td></tr>
 <tr><td>shell</td><td class="n">320 / 1280</td><td class="n">160</td><td class="n">50 %</td><td><code>printf</code> for <code>stats</code></td></tr>
 <tr><td>idle</td><td class="n">64 / 256</td><td class="n">16</td><td class="n">25 %</td><td>kernel</td></tr>
 </table>
@@ -254,21 +259,21 @@ windows 16 B. The 1 KB framebuffer and 6.3 KB of task stacks dominate.</p>
 <h3>Host tests (pure C, gcc on the PC: <code>host/run.bat</code>, <code>sh host/run.sh</code>)</h3>
 <p>The real <code>app.c</code>, <code>health.c</code> and <code>_lib/oled.c</code> are compiled with a fake platform: a fake
 <code>app_sound</code> and an I²C stub that counts bytes and also plays the SSD1306, applying window commands and data to a
-pretend panel. 13 groups, <b>32 checks, 0 failed</b> (output: Appendix B).</p>
+pretend panel. 13 groups, <b>35 checks, 0 failed</b> (output: Appendix B).</p>
 <table>
 <tr><th>#</th><th>Checks</th><th>Number it checks</th></tr>
-<tr><td>1</td><td>nobody plays</td><td>GAME OVER after 27.4 s, 5 missed; speed stays at 80 Q8</td></tr>
-<tr><td>2</td><td>catch rule at its limit</td><td>13 px either side caught, 14 px missed</td></tr>
+<tr><td>1</td><td>nobody plays</td><td>GAME OVER after 18.1 s, 3 lives gone; speed stays at 80 Q8</td></tr>
+<tr><td>2</td><td>catch and bomb rules at their limits</td><td>apple: 13 px caught, 14 missed; bomb: 10 px hits, 11 dodged</td></tr>
 <tr><td>3</td><td>controls</td><td>button 50 px/s; start press does not move; stick half = half speed; knob reaches 10 and 117; knob lets go</td></tr>
-<tr><td>4</td><td>robot, 100 games</td><td>1000 caught, 0 missed; a game lasts 25.3 s</td></tr>
-<tr><td>5</td><td><b>slow human</b>, 100 games per reaction time</td><td>0.5/1.0/1.2/1.5 s: 100 wins each; knob 100 wins</td></tr>
+<tr><td>4</td><td>robot, 100 games</td><td>1500 caught, 0 missed; 342 bombs, 0 hit; a game lasts 54.7 s</td></tr>
+<tr><td>5</td><td><b>slow human</b>, 100 games per reaction time</td><td>0.5/1.0/1.2/1.5 s: 100/100/100/85 wins, 0/0/30/179 lives lost; knob 100 wins</td></tr>
 <tr><td>6</td><td><b>fuzz, 1 hour</b> of random controls</td><td>0 of 180 000 steps out of range</td></tr>
 <tr><td>7</td><td>determinism</td><td>two runs, identical <code>$CAT</code> after 400 s</td></tr>
-<tr><td>8</td><td>frame cost, 60 s at board rates</td><td>mean 32 B, worst 272 B, wipe 5 frames, still 0 B</td></tr>
+<tr><td>8</td><td>frame cost, 60 s at board rates</td><td>mean 31 B, worst 272 B, wipe 5 frames, still 0 B</td></tr>
 <tr><td>9</td><td><b>the panel</b>: column windows</td><td>pretend panel = RAM at 285 checkpoints over 2000 frames</td></tr>
-<tr><td>10</td><td>drawing</td><td>apple and basket pixels; apple whole over a moving basket; big text = small font doubled</td></tr>
+<tr><td>10</td><td>drawing</td><td>apple, bomb and basket pixels; apple whole over a moving basket; big text = small font doubled</td></tr>
 <tr><td>11</td><td><b>byte-wide drawing</b></td><td>2000 random shapes vs the pixel-at-a-time code: 0 pixels differ</td></tr>
-<tr><td>12</td><td>telemetry</td><td>longest <code>$CAT</code> body 36 B ≤ 80 B buffer</td></tr>
+<tr><td>12</td><td>telemetry</td><td>longest <code>$CAT</code> body 38 B ≤ 80 B buffer</td></tr>
 <tr><td>13</td><td>health logic (template)</td><td>4 feeds/s; missing bitmap; forced reset 1500 ms after last feed</td></tr>
 </table>
 
@@ -276,16 +281,16 @@ pretend panel. 13 groups, <b>32 checks, 0 failed</b> (output: Appendix B).</p>
 <table>
 <tr><th>Did</th><th>Expected</th><th>Saw</th></tr>
 <tr><td>Boot</td><td>banner, OLED found, title screen</td><td>banner; <code>oled : SSD1306 at 0x3C</code>; title drawn <span class="ok">✓</span></td></tr>
-<tr><td>Press SEL on the title</td><td>the robot starts a game</td><td><code>$CAT</code> auto = 1; "ROBOT 0/10" in the HUD <span class="ok">✓</span></td></tr>
-<tr><td>Robot plays 62 s</td><td>catches every apple, wins</td><td>2 games won, 21 apples caught, 0 missed; YOU WIN! by 27 s <span class="ok">✓</span></td></tr>
-<tr><td><code>stats</code> after 62 s</td><td>no <code>over</code>; stacks ≤ 75 %</td><td><code>over</code> 0 in every task; stacks max 63 % <span class="ok">✓</span></td></tr>
-<tr><td><code>health</code></td><td>fed, none starved</td><td>257 feeds, 0 starved, missing 0x00 <span class="ok">✓</span></td></tr>
+<tr><td>Press SEL on the title</td><td>the robot starts a game</td><td><code>$CAT</code> auto = 1; "ROBOT 0/15" in the HUD <span class="ok">✓</span></td></tr>
+<tr><td>Robot plays 64 s</td><td>catches every apple, dodges every bomb, wins</td><td>15 apples caught, 6 bombs dodged, 3 lives throughout; YOU WIN! at 51 s <span class="ok">✓</span></td></tr>
+<tr><td><code>stats</code> after 64 s</td><td>no <code>over</code>; stacks ≤ 75 %</td><td><code>over</code> 0 in every task; stacks max 63 % <span class="ok">✓</span></td></tr>
+<tr><td><code>health</code></td><td>fed, none starved</td><td>264 feeds, 0 starved, missing 0x00 <span class="ok">✓</span></td></tr>
 <tr><td><code>hang display</code></td><td>missing: display; software reset at 1500 ms</td><td>exactly that; banner again <span class="ok">✓</span></td></tr>
-<tr><td>Station key A, then B held 0.8 s, then nothing</td><td>start; basket right; GAME OVER after 5 misses</td><td>basket 55 → 85 px; GOOD TRY, 3 apples caught; 0 <code>over</code> <span class="ok">✓</span></td></tr>
+<tr><td>Station key A, then B held 0.8 s, then nothing</td><td>start, and the start press does not move the basket; basket right; GAME OVER after 3 lives</td><td>basket 63 → 63 → 93 px; GOOD TRY, 2 apples caught; 0 <code>over</code> <span class="ok">✓</span></td></tr>
 <tr><td>Remove the OLED from <code>diagram.json</code></td><td><code>no ACK</code>; game runs on</td><td><code>oled : no ACK at 0x3C</code>; robot plays; 0 bytes sent; 0 <code>over</code> <span class="ok">✓</span></td></tr>
 <tr><td><code>spin app</code></td><td>silicon: IWDG reset; Wokwi has no IWDG</td><td><code>$CAT</code> stops; nothing more <span class="ok">✓</span> (as predicted for Wokwi)</td></tr>
-<tr><td>Soak: 248 s (the free CLI's session limit)</td><td>no reset; robot never misses; idle stable</td><td>200 s of the robot: 7 games won, no life lost; <code>$SYS</code> idle 75–96 %, median 89 %; no health warning <span class="ok">✓</span></td></tr>
-<tr><td>Station view, fed the 62 s log</td><td>frames parsed, view drawn</td><td>679 frames, 0 bad, drawn headless <span class="ok">✓</span></td></tr>
+<tr><td>Soak: 257 s (the free CLI's session limit)</td><td>no reset; robot loses no life; no overrun</td><td>200 s of the robot: 4 games won, 12 bombs dodged, no life lost; <code>stats</code>: display 0 <code>over</code> in 5142, idle 89.1 %, 1034 feeds, 0 starved <span class="ok">✓</span></td></tr>
+<tr><td>Station view</td><td>frames parsed, view drawn</td><td>fed the 64 s log headless: 0 bad frames; used live against Wokwi in VS Code <span class="ok">✓</span></td></tr>
 <tr><td>Template (steer), 30 s, <code>stats</code></td><td>(comparison)</td><td>idle 0 % in 32 of 33 <code>$SYS</code>; shell never answered</td></tr>
 </table>
 
@@ -295,7 +300,7 @@ pretend panel. 13 groups, <b>32 checks, 0 failed</b> (output: Appendix B).</p>
 <tr><td><b><code>hang display</code></b> (demo fault): a task stops</td><td>health sees display missing and stops feeding; IWDG resets ≤ 1000 ms on silicon; where no reset comes, software <code>NVIC_SystemReset()</code> after 1500 ms</td><td>Wokwi: <code>missing: display</code> → <code>no IWDG reset after 1500 ms … NVIC_SystemReset()</code> → banner. Host test [13]: forced at 1500 ms</td></tr>
 <tr><td><code>spin app</code>: a runaway loop at priority 4</td><td>every lower task starves, health too, so only the hardware IWDG can reset (≤ 1000 ms)</td><td>Wokwi: output stops, board stays frozen (no IWDG in Wokwi). Silicon reset <i>not verified</i></td></tr>
 <tr><td>OLED missing / no ACK</td><td>banner reports it; <code>oled_ok = 0</code>, the display task skips I²C; game, telemetry, shell, station keep running</td><td>Wokwi run without the part: robot played, <code>i2c errors 0</code>, <code>oled 0 bytes</code></td></tr>
-<tr><td>Nobody plays</td><td>five apples land, GAME OVER, the board waits for A or B; never stuck</td><td>host test [1]; Wokwi GOOD TRY screen</td></tr>
+<tr><td>Nobody plays</td><td>three lives go, GAME OVER, the board waits for A or B; never stuck</td><td>host test [1]; Wokwi GOOD TRY screen</td></tr>
 <tr><td>Garbled serial frame</td><td>board: a <code>$KEY</code> with a bad XOR checksum is ignored (<code>proto.c</code>, <code>shell.c</code>); station: a bad <code>$CAT</code> is dropped and counted</td><td>station view on the PC, fed a short and a non-numeric <code>$CAT</code>: both dropped, <code>bad = 2</code>; the board side read in the code, not injected</td></tr>
 </table>
 
@@ -325,12 +330,13 @@ checked against Wokwi's panel (the screenshots) and the pretend panel of host te
 <ul>
 <li><b>Nothing ran on real silicon.</b> Every silicon timing (6.1 ms for a 272-byte frame at the configured 400 kHz, the IWDG
 reset after <code>spin</code>) is an estimate from the model in §4.</li>
-<li><b>R7's margin in Wokwi is thin</b>: the worst frame used 47.4 of 50 ms. A larger byte budget would break it; a smaller one
+<li><b>R7's margin in Wokwi is thin</b>: the worst frame used 46.1 of 50 ms. A larger byte budget would break it; a smaller one
 would make a new scene take longer than 300 ms (R10).</li>
 <li>Wokwi limits that shaped the tests: there is no IWDG, so the template's software fallback stands in; the I²C byte cost is
-~5× silicon's; the free <code>wokwi-cli</code> plan stops sessions after 5 minutes, so the long Wokwi run is 248 s, and the
+~5× silicon's; the free <code>wokwi-cli</code> plan stops sessions after 5 minutes, so the long Wokwi run is 257 s, and the
 1-hour run is the host fuzz test.</li>
-<li>The station view was checked by feeding it the recorded 62 s Wokwi log headless, not by playing through it live.</li>
+<li>The station view was checked headless with recorded logs and used live once against Wokwi in VS Code; its window layout
+was not tested on other screen sizes.</li>
 <li><code>build.bat</code> and <code>host\run.bat</code> on Windows were not run: builds and tests were made with the macOS
 equivalents (<code>tools/macos/build.sh</code>, <code>host/run.sh</code>) from the same sources.</li>
 <li>There was no separate design-review meeting. The estimates in §4 were computed from the model in §4. They are there to be
@@ -349,7 +355,8 @@ compared with the measurements; they were not predicted in advance.</li>
 <p><b>What I did and changed:</b>
 <ul>
 <li>chose the track; replaced the first game (a lunar lander) with Apple Catch because it was too hard for a first-time
-player, and set the goal that anyone should be able to win it;</li>
+player, and set the goal that anyone should be able to win it; then asked for bombs, three lives and 15 apples;</li>
+<li>played the game in Wokwi in VS Code;</li>
 <li>checked the game's behaviour in Wokwi against the screenshots and logs in <code>docs/</code>;</li>
 <li>checked the numbers in this report against the logs in <code>docs/logs/</code>;</li>
 <li>studied every line of <code>app.c</code> and the changed lines of <code>Main.c</code> and <code>oled.c</code> for the oral.</li>
@@ -364,22 +371,24 @@ Test [8] caught it; now only changed letters are redrawn.</li>
 <li>Wokwi showed 3–4 display and app deadlines missed. A temporary timing print traced them to drawing a new scene pixel by
 pixel (23–36 ms); byte-wide drawing removed them.</li>
 <li>The Wokwi log showed the start press also moving the basket 8 px. Fixed; test [3] checks it.</li>
+<li>The first bomb dodge picked "away from the bomb" anew every step; next to a wall it turned back and forth under the
+bomb. Test [4] caught one hit in 342 bombs; the robot now commits to the nearer clear side the walls allow.</li>
 </ul></p>
 
-<h2 class="pb">Appendix A — <code>stats</code> and <code>health</code> after 62 s of play (Wokwi)</h2>
+<h2 class="pb">Appendix A — <code>stats</code> and <code>health</code> after 64 s of play (Wokwi)</h2>
 <pre>quiet: no $APP/$SYS - type loud to resume
-over the last 62320 ms:
+over the last 64164 ms:
 task     pri  cpu%   stack used/size   period  runs  resp avg/max us  late  over
-input      5   0.0    32/160   words   10 ms  6231    228/262       0 ms    0
-app        4   0.0    32/256   words   20 ms  3115    158/4991      0 ms    0
-telem      3   3.2   170/288   words  100 ms   623   3095/5585      0 ms    0
-display    2   8.7   140/224   words   50 ms  1246   4563/47437     6 ms    0
-health     1   0.0    48/256   words
+input      5   0.0    32/160   words   10 ms  6416    228/262       0 ms    0
+app        4   0.0    32/256   words   20 ms  3208    160/6427      0 ms    0
+telem      3   3.2   174/288   words  100 ms   641   3271/5713      0 ms    0
+display    2   7.9   140/224   words   50 ms  1283   4189/46112     6 ms    0
+health     1   0.0    46/256   words
 shell      1   0.0   160/320   words
-idle       0  87.9    16/64    words
-switches 121376, i2c errors 0, oled 20382 bytes in 1247 flushes, uart tx waits 1703, rx dropped 0
-heartbeats: input=6430 app=3215 display=1286 telem=643
-watchdog fed 257 times, 0 checks starved, missing now 0x00
+idle       0  88.7    16/64    words
+switches 125886, i2c errors 0, oled 17608 bytes in 1284 flushes, uart tx waits 1700, rx dropped 0
+heartbeats: input=6614 app=3307 display=1322 telem=661
+watchdog fed 264 times, 0 checks starved, missing now 0x00
 last reset: none recorded - a simulator, most likely (CSR2 0x00000000)
 hang: display - watch `health`, LD4 and the screen
 health: NOT feeding the watchdog - missing: display (IWDG resets within 1000 ms on silicon)
@@ -389,40 +398,65 @@ health: no IWDG reset after 1500 ms - no hardware watchdog here? NVIC_SystemRese
 <p class="note">Template (steer), same simulator, 30 s: <code>$SYS</code> idle 0 ‰ in 32 of 33 frames; <code>stats</code> typed after
 30 s got no answer. The earlier lunar lander on the same template: display <code>over 30</code> of 1242, idle 59 %, app worst 20.5 ms.</p>
 
-<h2>Appendix B — host test output (abridged)</h2>
-<pre>[1] nobody plays  PASS GAME OVER after 27380 ms: 5 missed, 4 fell into the still basket
-                  PASS speed after only misses: 80 Q8 (never below V_START = 80)
-[2] catch rule    PASS dead centre: caught   PASS 13 px either side: caught   PASS 14 px either side: missed
-[3] controls      PASS B held 200 ms: +10 px (50 px/s); A held as long: back to the start
-                  PASS A held on from the start press: basket stays; let go and held again: -10 px
-                  PASS stick half right 200 ms: +5 px (half speed)
-                  PASS knob to 1000: basket at 117 px; knob to 0: at 10 px (ends 10 and 117)
-                  PASS a button after the knob: the knob lets go (basket stays at 11 px)
-[4] robot         PASS 100 games won, 1000 apples caught, 0 missed   PASS a game lasts 25260 ms (limit 40 s)
-[5] slow human    reacts after 500/1000/1200/1500 ms: won 100/100/100/100, missed 0/0/25/135
-                  PASS a 1 s reaction wins 100 of 100 (limit &gt;= 95)
-                  PASS the same, steering with the knob: won 100 of 100, missed 0
-[6] fuzz          PASS 180000 steps (3600 s of play), 131 games, 65 won, out of range on 0
-[7] determinism   PASS run 1 "CAT,400000,78,36,32,80,0,2,1,9,0" = run 2
-[8] frame cost    1200 frames: 784 with something moving in play, 6 new scenes, 388 with nothing moving
-                  PASS in play: mean 32 bytes = 720 us at 400 kHz (template: 1088 = 24480 us)
-                  PASS any frame, new scenes too: worst 272 bytes (budget 272)
-                  PASS a new scene is on the screen after 5 frames = 250 ms (limit 6 = 300 ms)
-                  PASS nothing moving: 0 bytes over 388 frames
-[9] the panel     PASS 2000 frames, compared 285 times: the panel differed 0 times
-[10] drawing      PASS apple lit at its centre (40,30), stem gap and corner dark
-                  PASS basket rim spans 53..73 at row 57, corner below it dark
-                  PASS apple just above the rim, basket moves: apple still whole
-                  PASS big text "WIN!@g" at row 13: 0 pixels differ from the small font doubled
-[11] oled.c       PASS 2000 random shapes, ON/OFF/XOR, partly off the screen: 0 pixels differ
-[12] telemetry    PASS longest $CAT body 36 bytes: "CAT,646700,100,111,24,104,4,3,1,10,1"
-[13] health       PASS all beating: verdict 0, 4 feeds in 1 s      PASS missing bitmap 0x04 (display)
-                  PASS first starved check at 1250 ms (hang at 1000 ms)
-                  PASS software reset forced at 2500 ms = 1500 ms after the last feed (limit 1500)
-                  PASS one beat each in a window is enough to feed
-32 checks, 0 failed</pre>
-<p class="note">Full, unabridged outputs: <code>docs/logs/host_tests.txt</code>, <code>docs/logs/wokwi_62s_robot.txt</code>,
-<code>docs/logs/wokwi_human_game_over.txt</code>, <code>docs/logs/wokwi_248s_soak.txt</code>, <code>docs/logs/wokwi_no_oled_spin.txt</code>, <code>docs/logs/wokwi_template_steer_30s.txt</code>.</p>
+<h2>Appendix B — host test output</h2>
+<pre>[1] nobody plays: started, then no hands - does it end, and when?
+  PASS  GAME OVER after 18120 ms: 3 apples missed, 0 bombs hit, 3 apples fell into the still basket
+  PASS  speed after only misses: 80 Q8 (never below V_START = 80)
+[2] the catch and bomb rules: exactly at their limits, and one pixel past
+  PASS  dead centre: caught
+  PASS  13 px either side (the limit): caught
+  PASS  14 px either side: missed
+  PASS  a bomb 10 px either side (the limit): one life lost
+  PASS  a bomb 11 px either side: dodged, no life lost
+[3] controls: each one moves the basket, at the speed app.h says
+  PASS  B held 200 ms: +10 px (50 px/s); A held as long: back to the start
+  PASS  A held on from the start press: basket stays; let go and held again: -10 px
+  PASS  stick half right 200 ms: +5 px (half speed)
+  PASS  knob to 1000: basket at 117 px; knob to 0: at 10 px (ends 10 and 117)
+  PASS  a button after the knob: the knob lets go (basket stays at 11 px)
+[4] the robot: is every apple reachable and every bomb avoidable?  100 games, no life lost
+  PASS  100 games won, 1500 apples caught, 0 missed; 342 bombs dropped, 0 hit
+  PASS  a game lasts 54660 ms (limit 60 s)
+[5] a slow human: sees each drop late, then holds a button (towards an apple,
+    away from a bomb) - 100 games each
+        reacts after  500 ms: won 100 of 100, lost 0 lives
+        reacts after 1000 ms: won 100 of 100, lost 0 lives
+        reacts after 1200 ms: won 100 of 100, lost 30 lives
+        reacts after 1500 ms: won  85 of 100, lost 179 lives
+  PASS  a 1 s reaction wins 100 of 100 (limit &gt;= 95)
+  PASS  the same, steering with the knob: won 100 of 100, lost 0 lives
+[6] fuzz: one hour of random controls - does anything leave its range?
+  PASS  180000 steps (3600 s of play), 138 games, 26 won, out of range on 0 (first at 0)
+[7] determinism: same seed + same inputs = same game?
+  PASS  run 1 "CAT,400000,73,115,16,84,2,1,1,3,0,0"  run 2 "CAT,400000,73,115,16,84,2,1,1,3,0,0"
+[8] frame cost: I2C bytes per frame over 60 s - 2 s on the title, then the robot plays
+        1200 frames: 820 with something moving in play, 4 new scenes, 361 with nothing moving
+  PASS  in play: mean 31 bytes = 697 us at 400 kHz (template: 1088 = 24480 us)
+  PASS  any frame, new scenes too: worst 272 bytes (budget 272)
+  PASS  a new scene is on the screen after 5 frames = 250 ms (limit 6 = 300 ms)
+  PASS  nothing moving: 0 bytes over 361 frames
+[9] the panel: with only changed columns sent, does the screen match RAM?
+  PASS  2000 frames, compared 285 times: the panel differed 0 times
+[10] drawing: are the apple and the basket where the state says?
+  PASS  apple lit at its centre (40,30), stem gap and corner dark
+  PASS  basket rim spans 53..73 at row 57, corner below it dark
+  PASS  apple just above the rim, basket moves: apple still whole
+  PASS  a bomb at (40,30): hollow ring, a dot in it - not the solid apple
+  PASS  big text "WIN!@g" at row 13: 0 pixels differ from the small font doubled
+[11] oled.c: are sprites, rectangles and lines written a byte at a time
+     exactly what the old pixel-at-a-time code drew?
+  PASS  2000 random shapes, ON/OFF/XOR, partly off the screen: 0 pixels differ
+[12] telemetry: does the longest frame fit the 80-byte buffer?
+  PASS  longest $CAT body 38 bytes: "CAT,679820,100,116,22,124,11,3,1,5,1,0"
+[13] health: does the watchdog logic feed, starve and force at the right times?
+  PASS  all beating: verdict 0, 4 feeds in 1 s
+  PASS  missing bitmap 0x04 (expected 0x04: display)
+  PASS  first starved check at 1250 ms (hang at 1000 ms)
+  PASS  software reset forced at 2500 ms = 1500 ms after the last feed (limit 1500)
+  PASS  one beat each in a window is enough to feed
+35 checks, 0 failed</pre>
+<p class="note">Full, unabridged outputs: <code>docs/logs/host_tests.txt</code>, <code>docs/logs/wokwi_64s_robot.txt</code>,
+<code>docs/logs/wokwi_human_game_over.txt</code>, <code>docs/logs/wokwi_257s_soak.txt</code>, <code>docs/logs/wokwi_no_oled_spin.txt</code>, <code>docs/logs/wokwi_template_steer_30s.txt</code>.</p>
 
 </body>
 </html>

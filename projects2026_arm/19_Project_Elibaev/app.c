@@ -2,10 +2,12 @@
  * app.c - APPLE CATCH, built on the lesson 19 template's steer.
  *
  * Apples fall, one at a time, from the top of the screen.  Move the basket
- * under each one before it lands.  Catch 10 and you win; miss 5 and the game
- * is over.  Made so that anyone can win: the apple always drops where the
- * basket can still reach it, it falls slowly, and after a miss the next one
- * falls slower still.
+ * under each one before it lands.  About one drop in four is a bomb instead:
+ * keep the basket away from it.  Catch 15 apples and you win; three lives,
+ * and a missed apple or a caught bomb costs one.  Made so that anyone can
+ * win: the apple always drops where the basket can still reach it, it falls
+ * slowly, a bomb hits only near the basket's centre, and after a lost life
+ * the next drop falls slower still.
  *
  *   A (held)      basket left        - the left button, blue
  *   B (held)      basket right       - the right button, red
@@ -57,9 +59,16 @@ const app_state_t *app_state(void) { return &s; }
 
 /* A new apple over the field - but never further from the basket than half
  * of what the basket can travel while the apple falls.  So a player who
- * starts moving even halfway through the fall still gets there. */
+ * starts moving even halfway through the fall still gets there.
+ *
+ * About one drop in BOMB_EVERY is a bomb - never the first of a game, never
+ * two in a row - from the same place rule.  Dodging needs only BOMB_R + 1 px
+ * of travel, less than catching an apple can need. */
 static void drop_apple(void)
 {
+    s.bomb = s.caught > 0 && !s.bomb && rand32() % BOMB_EVERY == 0u;
+    if (s.bomb) { s.bombs++; }
+
     int32_t steps = ((CATCH_Y - DROP_Y) << 8) / s.vy;          /* fall time */
     int32_t reach = clamp(steps * BASKET_V / 256 / 2, 8, REACH_MAX);
     int32_t bx = s.basket >> 8;
@@ -80,6 +89,7 @@ static void set_state(uint8_t st)
 static void start_game(const pad_t *pad)
 {
     s.caught = 0;
+    s.bomb = 0;
     s.lives = LIVES;
     s.vy = V_START;
     s.basket = ((BASKET_MIN + BASKET_MAX) / 2) << 8;
@@ -105,10 +115,21 @@ void app_init(uint32_t seed)
  * ============================================================================ */
 
 /* The robot (SEL): the stick that moves the basket exactly under the apple,
- * as fast as a held button would. */
+ * as fast as a held button would.  A bomb: go to the nearer side of it where
+ * the basket is clear, and that the walls allow - the same side every step,
+ * so the robot never dithers under it. */
 static int32_t robot(void)
 {
     if (!s.apple_on) { return 0; }
+    if (s.bomb) {
+        int32_t bx = s.basket >> 8, ax = s.ax >> 8;
+        if (iabs(bx - ax) > BOMB_R + 3) { return 0; }
+        int32_t right = ax + BOMB_R + 4, left = ax - BOMB_R - 4;
+        int32_t want = right > BASKET_MAX ? left
+                     : left < BASKET_MIN  ? right
+                     : right - bx <= bx - left ? right : left;
+        return want > bx ? 100 : -100;
+    }
     return clamp((s.ax - s.basket) * 100 / BASKET_V, -100, 100);
 }
 
@@ -157,7 +178,18 @@ static void fall(uint32_t dt_ms)
     /* The apple's bottom is at the rim: in the basket, or past it. */
     s.apple_on = 0;
     s.wait_ms = APPLE_GAP_MS;
-    if (iabs((s.ax - s.basket) >> 8) <= CATCH_R) {
+    int32_t dx = iabs((s.ax - s.basket) >> 8);
+    if (s.bomb) {
+        if (dx > BOMB_R) { app_sound(330, 40); return; }   /* dodged: nothing lost */
+        s.lives--;
+        s.bomb_hits++;
+        s.vy -= V_MISS;
+        if (s.vy < V_START) { s.vy = V_START; }
+        app_sound(80, 500);                                /* boom */
+        if (s.lives == 0u) { set_state(ST_OVER); }
+        return;
+    }
+    if (dx <= CATCH_R) {
         s.caught++;
         s.catches++;
         s.vy += V_CATCH;
@@ -238,7 +270,7 @@ void app_step(uint32_t dt_ms, const pad_t *pad)
 #define HUD_CHARS  14                  /* 84 px of text; hearts from x 89   */
 
 static struct {
-    uint8_t valid, state, apple_on, basket_on;
+    uint8_t valid, state, apple_on, basket_on, bomb;
     int8_t  lives;                     /* hearts drawn; -1 = none yet       */
     int     ax, ay, bx;
     char    hud[HUD_CHARS + 1];
@@ -250,9 +282,13 @@ static const uint8_t APPLE[7] = {0x1C, 0x3E, 0x7E, 0x7D, 0x7E, 0x3E, 0x1C};
 static const uint8_t HEART[7] = {0x06, 0x0F, 0x1F, 0x3E, 0x1F, 0x0F, 0x06};
 static const uint8_t HOLLOW[7] = {0x06, 0x09, 0x11, 0x22, 0x11, 0x09, 0x06};
 
-static void draw_apple(int x, int y)
+/* 7 x 7: a bomb - a ring with a dot, its fuse up and to the right.  Hollow,
+ * so it does not look like the solid apple. */
+static const uint8_t BOMB[7] = {0x00, 0x38, 0x44, 0x54, 0x46, 0x39, 0x00};
+
+static void draw_apple(int x, int y, int bomb)
 {
-    oled_sprite(x - 3, y - 3, 7, 7, APPLE, OLED_ON);
+    oled_sprite(x - 3, y - 3, 7, 7, bomb ? BOMB : APPLE, OLED_ON);
 }
 
 /* 21 x 7: a rim, sloping sides, a bottom, a woven band and three slats. */
@@ -286,12 +322,13 @@ static void draw_scene(void)
     case ST_TITLE:
         big_text(12, "APPLE");
         big_text(30, "CATCH");
-        text_centred(48, "catch 10 apples");
+        text_centred(47, "15 apples. no bombs!");
         text_centred(56, "press A or B");
         break;
     case ST_WIN:
         big_text(14, "YOU WIN!");
-        text_centred(36, "10 apples caught");
+        snprintf(line, sizeof line, "%u apples caught", (unsigned)APPLES_TO_WIN);
+        text_centred(36, line);
         text_centred(52, "A or B: again");
         break;
     case ST_OVER:
@@ -351,7 +388,7 @@ void app_draw(void)
 
     if (s.state == ST_PLAY) {
         int ax = (int)(s.ax >> 8), ay = (int)(s.ay >> 8), bx = (int)(s.basket >> 8);
-        if (drawn.apple_on && (!s.apple_on || ax != drawn.ax || ay != drawn.ay)) {
+        if (drawn.apple_on && (!s.apple_on || ax != drawn.ax || ay != drawn.ay || s.bomb != drawn.bomb)) {
             oled_fill_rect(drawn.ax - 3, drawn.ay - 3, 7, 7, OLED_OFF);
             drawn.apple_on = 0;
             if (drawn.ay + 3 >= BASKET_Y) { drawn.basket_on = 0; }   /* it cut the rim */
@@ -364,11 +401,12 @@ void app_draw(void)
             draw_basket(bx);
             drawn.basket_on = 1;
             drawn.bx = bx;
-            if (drawn.apple_on && drawn.ay + 3 >= BASKET_Y) { draw_apple(drawn.ax, drawn.ay); }
+            if (drawn.apple_on && drawn.ay + 3 >= BASKET_Y) { draw_apple(drawn.ax, drawn.ay, drawn.bomb); }
         }
         if (s.apple_on && !drawn.apple_on) {
-            draw_apple(ax, ay);
+            draw_apple(ax, ay, s.bomb);
             drawn.apple_on = 1;
+            drawn.bomb = s.bomb;
             drawn.ax = ax;  drawn.ay = ay;
         }
     }
@@ -381,11 +419,11 @@ void app_draw_reset(void) { drawn.valid = 0; }
 
 int app_telemetry(char *body, size_t n)
 {
-    /* CAT,<ms>,<basket px>,<apple x>,<apple y>,<vy Q8>,<caught>,<lives>,<state>,<wins>,<auto>
-     * apple x and y are -1 while no apple is falling. */
-    return snprintf(body, n, "CAT,%lu,%ld,%ld,%ld,%ld,%u,%u,%u,%lu,%u",
+    /* CAT,<ms>,<basket px>,<apple x>,<apple y>,<vy Q8>,<caught>,<lives>,<state>,<wins>,<auto>,<bomb>
+     * apple x and y are -1 while nothing is falling; bomb = 1: it is a bomb. */
+    return snprintf(body, n, "CAT,%lu,%ld,%ld,%ld,%ld,%u,%u,%u,%lu,%u,%u",
                     (unsigned long)s.time_ms, (long)(s.basket >> 8),
                     (long)(s.apple_on ? s.ax >> 8 : -1), (long)(s.apple_on ? s.ay >> 8 : -1),
                     (long)s.vy, (unsigned)s.caught, (unsigned)s.lives, (unsigned)s.state,
-                    (unsigned long)s.wins, (unsigned)s.autopilot);
+                    (unsigned long)s.wins, (unsigned)s.autopilot, (unsigned)(s.apple_on && s.bomb));
 }
